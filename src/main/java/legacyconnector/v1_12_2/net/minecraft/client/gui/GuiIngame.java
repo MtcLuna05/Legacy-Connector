@@ -1,12 +1,40 @@
 package legacyconnector.v1_12_2.net.minecraft.client.gui;
 
 import legacyconnector.v1_12_2.net.minecraft.client.Minecraft;
+import legacyconnector.v1_12_2.net.minecraft.client.gui.chat.IChatListener;
+import legacyconnector.v1_12_2.net.minecraft.client.gui.chat.NarratorChatListener;
+import legacyconnector.v1_12_2.net.minecraft.util.text.ChatType;
+import legacyconnector.v1_12_2.net.minecraft.util.text.ITextComponent;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
 
 /** The in-game HUD ({@code Minecraft.ingameGUI}) as a view over the modern one: chat, action bar and titles. */
 public class GuiIngame extends Gui {
     public static final GuiIngame mcc$INSTANCE = new legacyconnector.v1_12_2.net.minecraftforge.client.GuiIngameForge(null);
 
+    /** The 1.12 chat listener registry, exposed to translated mods through the legacy field accessor. */
+    protected final Map<ChatType, List<IChatListener>> chatListeners = createChatListeners();
+
     public GuiIngame(Minecraft mcIn) {
+    }
+
+    private Map<ChatType, List<IChatListener>> createChatListeners() {
+        Map<ChatType, List<IChatListener>> listeners = new EnumMap<>(ChatType.class);
+        for (ChatType type : ChatType.values()) listeners.put(type, new ArrayList<>());
+
+        IChatListener chatOutput = (type, message) -> {
+            if (message == null || hud() == null) return;
+            if (type == ChatType.GAME_INFO) hud().setOverlayMessage(message.mcc$modern(), false);
+            else hud().getChat().addMessage(message.mcc$modern());
+        };
+        listeners.get(ChatType.CHAT).add(chatOutput);
+        listeners.get(ChatType.CHAT).add(NarratorChatListener.INSTANCE);
+        listeners.get(ChatType.SYSTEM).add(chatOutput);
+        listeners.get(ChatType.SYSTEM).add(NarratorChatListener.INSTANCE);
+        listeners.get(ChatType.GAME_INFO).add(chatOutput);
+        return listeners;
     }
 
     // ------------------------------------------------------------------ 1.12 fields over the modern HUD (phantoms)
@@ -151,8 +179,7 @@ public class GuiIngame extends Gui {
     /** A chat message of the given kind: game info goes to the action bar, the rest to the chat. */
     public void addChatMessage(legacyconnector.v1_12_2.net.minecraft.util.text.ChatType chatTypeIn, legacyconnector.v1_12_2.net.minecraft.util.text.ITextComponent message) {
         if (message == null || hud() == null) return; // a mod chatting during init (before the HUD exists)
-        if (chatTypeIn == legacyconnector.v1_12_2.net.minecraft.util.text.ChatType.GAME_INFO) hud().setOverlayMessage(message.mcc$modern(), false);
-        else hud().getChat().addMessage(message.mcc$modern());
+        for (IChatListener listener : chatListeners.get(chatTypeIn)) listener.say(chatTypeIn, message);
     }
 
     private static net.minecraft.client.gui.Gui hud() {
