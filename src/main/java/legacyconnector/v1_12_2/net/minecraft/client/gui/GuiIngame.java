@@ -2,9 +2,9 @@ package legacyconnector.v1_12_2.net.minecraft.client.gui;
 
 import legacyconnector.v1_12_2.net.minecraft.client.Minecraft;
 import legacyconnector.v1_12_2.net.minecraft.client.gui.chat.IChatListener;
-import legacyconnector.v1_12_2.net.minecraft.client.gui.chat.NarratorChatListener;
 import legacyconnector.v1_12_2.net.minecraft.util.text.ChatType;
 import legacyconnector.v1_12_2.net.minecraft.util.text.ITextComponent;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -30,11 +30,48 @@ public class GuiIngame extends Gui {
             else hud().getChat().addMessage(message.mcc$modern());
         };
         listeners.get(ChatType.CHAT).add(chatOutput);
-        listeners.get(ChatType.CHAT).add(NarratorChatListener.INSTANCE);
+        listeners.get(ChatType.CHAT).add(new DeferredNarratorChatListener());
         listeners.get(ChatType.SYSTEM).add(chatOutput);
-        listeners.get(ChatType.SYSTEM).add(NarratorChatListener.INSTANCE);
+        listeners.get(ChatType.SYSTEM).add(new DeferredNarratorChatListener());
         listeners.get(ChatType.GAME_INFO).add(chatOutput);
         return listeners;
+    }
+
+    /**
+     * The old narrator listener is optional on modern hosts. Resolve it only when chat is actually spoken: some legacy mixins refer to host
+     * narrator classes that do not exist in the current Minecraft version, and eagerly resolving that listener can poison Minecraft's own
+     * static initialization before the title screen is reached.
+     */
+    private static final class DeferredNarratorChatListener implements IChatListener {
+        private static final String LISTENER_CLASS = "legacyconnector.v1_12_2.net.minecraft.client.gui.chat.NarratorChatListener";
+        private volatile boolean resolved;
+        private IChatListener delegate;
+
+        @Override
+        public void say(ChatType chatTypeIn, ITextComponent message) {
+            IChatListener listener = delegate;
+            if (!resolved) {
+                synchronized (this) {
+                    if (!resolved) {
+                        try {
+                            Class<?> type = Class.forName(LISTENER_CLASS, true, GuiIngame.class.getClassLoader());
+                            Field instance = type.getField("INSTANCE");
+                            Object value = instance.get(null);
+                            if (value instanceof IChatListener chatListener) delegate = listener = chatListener;
+                        } catch (Throwable failure) {
+                            if (failure instanceof ThreadDeath death) throw death;
+                            if (failure instanceof VirtualMachineError fatal) throw fatal;
+                            org.slf4j.LoggerFactory.getLogger("LegacyConnector/1.12.2")
+                                    .warn("The legacy narrator listener could not load; chat narration is disabled", failure);
+                        } finally {
+                            resolved = true;
+                        }
+                    }
+                }
+                listener = delegate;
+            }
+            if (listener != null) listener.say(chatTypeIn, message);
+        }
     }
 
     // ------------------------------------------------------------------ 1.12 fields over the modern HUD (phantoms)
