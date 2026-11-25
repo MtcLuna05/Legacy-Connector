@@ -15,6 +15,10 @@ group = mod_group_id
 repositories {
     mavenLocal()
     mavenCentral()
+    maven {
+        url = 'https://maven.ftb.dev/releases'
+        content { includeGroup 'dev.ftb.mods' }
+    }
     maven { // Rhino is an optional KubeJS integration; compile-only for its Context-injection method signature
         url = 'https://maven.latvian.dev/releases'
         content { includeGroup 'dev.latvian.mods' }
@@ -184,6 +188,9 @@ dependencies {
     additionalRuntimeClasspath project(':loader')
 
     // Optional integrations: only used when the mod is installed (legacy library bridges).
+    compileOnly("dev.ftb.mods:ftb-quests-neoforge:2101.1.39") { transitive = false }
+    compileOnly("dev.ftb.mods:ftb-teams-neoforge:2101.1.12") { transitive = false }
+    compileOnly("dev.ftb.mods:ftb-library-neoforge:2101.1.40") { transitive = false }
     compileOnly "top.theillusivec4.curios:curios-neoforge:${curios_version}:api"
     compileOnly("maven.modrinth:QeB3NRC5:RN6Eu9Y3") { transitive = false } // Re:Avaritia 1.21.1-1.4.4
     compileOnly "maven.modrinth:jade:${jade_version}"

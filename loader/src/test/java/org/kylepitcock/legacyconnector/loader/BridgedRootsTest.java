@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -28,6 +29,22 @@ class BridgedRootsTest {
         }
         // a mod's own package that merely looks similar stays where it is
         assertFalse(LegacyVersion.isRelocatedRoot("com/example/baubles/api/IBauble"));
+    }
+
+    @Test
+    void migratedQuestStateBridgeYieldsToOriginalProvider() {
+        var original = new LegacyJar(Path.of("renamed.jar"));
+        var mod = new LegacyModDecl();
+        mod.legacyId = "betterquesting";
+        original.mods.add(mod);
+        var candidates = LibraryBridges.forLegacySet(LibraryBridges.KNOWN, List.of());
+        LegacyVersion.setBridgedRoots(candidates.stream().map(LibraryBridges.Bridge::apiRoot).toList());
+        assertTrue(LegacyVersion.isRelocatedRoot("betterquesting/api/questing/IQuestDatabase"));
+        assertFalse(LegacyVersion.isRelocatedRoot("betterquesting/api/questing/IQuestLineDatabase"));
+        assertFalse(LegacyVersion.isRelocatedRoot("betterquesting/api/questing/rewards/IReward"));
+        candidates = LibraryBridges.forLegacySet(LibraryBridges.KNOWN, List.of(original));
+        LegacyVersion.setBridgedRoots(candidates.stream().map(LibraryBridges.Bridge::apiRoot).toList());
+        assertFalse(LegacyVersion.isRelocatedRoot("betterquesting/api/questing/IQuestDatabase"));
     }
 
     @Test

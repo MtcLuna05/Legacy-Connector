@@ -391,7 +391,7 @@ public final class LegacyModLocator implements IModFileCandidateLocator {
             if (legacy.isEmpty()) return;
             List<SideBySide.Unit> crossVersionUnits = dropDuplicateMods(legacy, SideBySide.enabled(LibraryBridges.readConfig(modsDir)));
 
-            List<LibraryBridges.Bridge> bridges = LibraryBridges.active(modsDir);
+            List<LibraryBridges.Bridge> bridges = LibraryBridges.forLegacySet(LibraryBridges.active(modsDir), legacy);
             List<SideBySide.Unit> apiUnits = SideBySide.enabled(LibraryBridges.readConfig(modsDir))
                     ? LegacyApiLibraries1122.discover(modsDir, gameDir.resolve(".legacyconnector/api"), LibraryBridges.seenModernIds(), legacy)
                     : List.of();
