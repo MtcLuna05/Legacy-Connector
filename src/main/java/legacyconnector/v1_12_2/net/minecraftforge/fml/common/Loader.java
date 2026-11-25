@@ -15,6 +15,8 @@ import org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122;
 
 public class Loader {
     public static final String MC_VERSION = "1.12.2";
+    /** Forge's static game-root field, read reflectively by legacy libraries such as B.A.S.E. */
+    public static final File minecraftDir = FMLPaths.GAMEDIR.get().toFile();
     private static final Loader INSTANCE = new Loader();
 
     public static Loader instance() {
