@@ -571,6 +571,9 @@ public final class LegacyJarTransformer {
             optionalStripped += n;
         }
         if (optionalStripped > 0) result.notes.add("Stripped " + optionalStripped + " @Optional interface(s)/method(s) for absent mods");
+        if (version == LegacyVersion.V1_12_2) {
+            for (ClassNode node : nodes.values()) org.kylepitcock.legacyconnector.loader.transform.compat.CraftTweakerSidecar1122.apply(node);
+        }
         for (ClassNode node : nodes.values()) CustomMainMenuVersionFix.apply(node);
         for (ClassNode node : nodes.values()) {
             // the fix renames a method: refresh the member index the link check reads
