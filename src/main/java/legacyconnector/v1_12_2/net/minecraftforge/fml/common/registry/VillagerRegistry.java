@@ -145,6 +145,7 @@ public class VillagerRegistry {
         private final List<VillagerCareer> careers = new ArrayList<>();
 
         public VillagerProfession(String name, String texture, String zombie) {
+            mcc$registerVanilla(); // keep vanilla numeric IDs reserved before an early mod registration
             this.name = new ResourceLocation(name);
             this.texture = new ResourceLocation(texture);
             this.zombie = new ResourceLocation(zombie);
@@ -177,8 +178,20 @@ public class VillagerRegistry {
             return careers;
         }
 
-        /** The modern profession of a vanilla one (1.12 id order), or null for a mod's. */
+        private net.minecraft.world.entity.npc.VillagerProfession registered;
+
+        public void mcc$registerModern() {
+            var id = getRegistryName().mcc$modern();
+            var registry = net.minecraft.core.registries.BuiltInRegistries.VILLAGER_PROFESSION;
+            registered = registry.getOptional(id).orElseGet(() ->
+                    org.kylepitcock.legacyconnector.core.registry.LegacyRegistrar.register(registry, id,
+                            new net.minecraft.world.entity.npc.VillagerProfession(id.toString(), poi -> false, poi -> false,
+                                    com.google.common.collect.ImmutableSet.of(), com.google.common.collect.ImmutableSet.of(), null)));
+        }
+
+        /** Legacy professions have no workstation. Their registered identity selects the original career trades. */
         public net.minecraft.world.entity.npc.VillagerProfession mcc$modern() {
+            if (registered != null) return registered;
             int id = mcc$professions().indexOf(this);
             return id >= 0 && id < 6 ? EntityVillager.mcc$modernProfession(id) : null;
         }

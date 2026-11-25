@@ -10,13 +10,11 @@ public final class Registries1122R {
 
     /** The vanilla potion types as entries of the registry (idempotent); the event of the registry still goes out later. */
     public static void registerVanillaPotionTypes() {
-        Registries1122.POTION_TYPES.mcc$type("net.minecraft.potion.PotionType");
         Vanilla1122.registerPotionTypes(Registries1122.POTION_TYPES.getRegistrySuperType());
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
     public static void postSynthesized(Consumer<Event> post) {
-        Registries1122.POTION_TYPES.mcc$type("net.minecraft.potion.PotionType");
         // the vanilla effects and enchantments become registry entries when their constant classes load
         for (String c : new String[] {"legacyconnector.v1_12_2.net.minecraft.init.MobEffects", "legacyconnector.v1_12_2.net.minecraft.init.Enchantments"}) {
             try {
@@ -26,7 +24,6 @@ public final class Registries1122R {
             }
         }
         Vanilla1122.registerPotionTypes(Registries1122.POTION_TYPES.getRegistrySuperType());
-        Registries1122.VILLAGER_PROFESSIONS.mcc$type("net.minecraftforge.fml.common.registry.VillagerRegistry$VillagerProfession");
         // the vanilla professions and careers, so handlers of the event and later code find them by name
         legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.VillagerRegistry.mcc$registerVanilla();
         for (Registries1122.Reg reg : new Registries1122.Reg[] {Registries1122.POTION_TYPES, Registries1122.VILLAGER_PROFESSIONS}) {
