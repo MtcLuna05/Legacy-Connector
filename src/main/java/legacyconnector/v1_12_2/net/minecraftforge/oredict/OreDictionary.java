@@ -96,17 +96,12 @@ public class OreDictionary {
     }
 
     public static synchronized NonNullList<ItemStack> getOres(String name, boolean alwaysCreateEntry) {
-        NonNullList<ItemStack> out = NonNullList.create();
         Integer id = alwaysCreateEntry ? Integer.valueOf(getOreID(name)) : nameToId.get(name);
-        if (id != null) for (ItemStack s : idToStack.get(id)) if (!s.isEmpty()) out.add(s);
-        return out;
+        return getOres(id);
     }
 
     public static synchronized NonNullList<ItemStack> getOres(Integer id) {
-        NonNullList<ItemStack> out = NonNullList.create();
-        List<ItemStack> list = id != null && id >= 0 && id < idToStack.size() ? idToStack.get(id) : null;
-        if (list != null) for (ItemStack s : list) if (!s.isEmpty()) out.add(s);
-        return out;
+        return id != null && id >= 0 && id < idToStackUn.size() ? idToStackUn.get(id) : EMPTY_LIST;
     }
 
     public static boolean itemMatches(ItemStack target, ItemStack input, boolean strict) {
