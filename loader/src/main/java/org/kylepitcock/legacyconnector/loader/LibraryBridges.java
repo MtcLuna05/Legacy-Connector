@@ -45,6 +45,8 @@ public final class LibraryBridges {
             // mezz.jei.api, runtime compat/jei/Jei1122Bridge). JEI's API packages share names with the modern JEI's, so the legacy ones are relocated.
             // A JEI 1.12.2 jar itself (mod id "jei") is not loaded.
             new Bridge("jei", "mezz/jei/", "jei", "jei1122"),
+            new Bridge("immersiveengineering", "blusunrize/immersiveengineering/api/tool/BelljarHandler", "immersiveengineering", "belljar1122"),
+            new Bridge("mysticalagradditions", "com/blakebr0/mysticalagradditions/lib/CropType", "mysticalagradditions", "crops1122"),
             new Bridge("avaritia", "morph/avaritia/", "avaritia", "avaritia1122"),
             // Stable Better Questing numeric IDs, completion and rewards in a migrated FTB Quests book.
             new Bridge(null, "betterquesting/api/api/QuestingAPI", "ftbquests", "betterquesting1122"),

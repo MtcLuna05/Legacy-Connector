@@ -353,6 +353,8 @@ public final class Registries1122 {
                 Object made = type == Block.class ? Vanilla1122.blockByName(key.getPath()) : Vanilla1122.itemByName(key.getPath());
                 v = (V) made;
             }
+            if (v == null && key != null && (type == Block.class || type == Item.class))
+                v = (V) org.kylepitcock.legacyconnector.compat.mods.mysticalagriculture.CropAliases.lookup(key, type);
             if (v == null && key != null && type == Block.class && !"minecraft".equals(key.getNamespace())) {
                 var id = net.minecraft.resources.ResourceLocation.tryBuild(key.getNamespace(), key.getPath());
                 var host = net.minecraft.core.registries.BuiltInRegistries.BLOCK;
