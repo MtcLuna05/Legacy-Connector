@@ -339,6 +339,8 @@ The output keeps one row per input stack, including candidates and source eviden
 
 Python consumers can load the table with `localized_item_ids.read_resolved(path)` and call `resolve_stack(mapping, legacy_id, metadata, has_nbt=...)`. Pass zero when the source format defines omitted damage as zero. Pass `None` for unknown metadata. A missing result preserves the original reference for review. Run `python tools/compat/test_localized_item_ids.py` to check these rules.
 
+[Migrating 1.12.2 AE2 addons](Native-AE2-1.12.2-Addons.md) documents crafting storage capacities, network tools, and the enchantment component that distinguishes the identity annihilation plane.
+
 ## Mixins next to performance mods
 
 Every mixin of the layer was checked against the mixin targets of Sodium, Iris, FerriteCore, ModernFix, C2ME and the other perf mods of `run-perfmods/`; the table, the rules for new mixins and the open points are in [Mixin-Audit](Mixin-Audit.md).

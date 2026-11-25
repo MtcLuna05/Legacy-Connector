@@ -18,6 +18,7 @@ technical documentation; the [README](../../README.md) has installation and the 
 | [Entities](Entities.md) | Entity hosts, AI, attributes, renderers and models |
 | [Rendering](Rendering.md) | Textures, block models, tile entity renderers, item renderers |
 | [Create and Sable](Create-and-Sable.md) | Legacy blocks on Create contraptions and Aeronautics/Sable ships |
+| [Native AE2 addons](Native-AE2-1.12.2-Addons.md) | Migrating 1.12.2 crafting CPUs, network tools and identity planes to native AE2 |
 | [Recipes](Recipes.md) | Changing legacy recipes with data packs, KubeJS and MineTweaker |
 | [Configuration](Configuration.md) | `config/legacyconnector.properties` |
 | [Diagnostic switches](Diagnostic-Switches.md) | Every `-Dlegacyconnector.*` system property: type, default, what it does (generated from the code) |
