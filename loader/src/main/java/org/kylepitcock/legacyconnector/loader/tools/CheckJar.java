@@ -94,7 +94,7 @@ public final class CheckJar {
 
     public static void main(String[] args) throws Exception {
         // the bridges that need no modern mod (CoFH RF) are always active in the game: the shim replaces the shaded copies of their API
-        LegacyVersion.setBridgedRoots(org.kylepitcock.legacyconnector.loader.candidates.stream().filter(b -> b.modernModId() == null)
+        LegacyVersion.setBridgedRoots(LibraryBridges.KNOWN.stream().filter(b -> b.modernModId() == null)
                 .map(org.kylepitcock.legacyconnector.loader.LibraryBridges.Bridge::apiRoot).toList());
         ShimIndex index;
         try (InputStream in = Files.newInputStream(Path.of(args[0]))) {
@@ -188,7 +188,7 @@ public final class CheckJar {
         Map<LegacyJar, List<String>> missingDeps = new java.util.LinkedHashMap<>();
         {
             List<LibraryBridges.Bridge> inUse = "false".equalsIgnoreCase(LoaderFlags.CHECK_BRIDGES.get()) ? List.of()
-                    : LibraryBridges.KNOWN.stream().filter(b -> !(jars.stream().anyMatch(j -> j.fileName().toLowerCase(java.util.Locale.ROOT).startsWith("codechickenlib"))
+                    : candidates.stream().filter(b -> !(jars.stream().anyMatch(j -> j.fileName().toLowerCase(java.util.Locale.ROOT).startsWith("codechickenlib"))
                             && "codechicken/lib/".equals(b.apiRoot()))).toList();
             List<String> apiIds = jars.stream().flatMap(j -> j.apis.stream()).map(a -> a[0]).toList();
             java.util.Set<String> have = LegacyDependencies.presentIds(jars, inUse, java.util.Set.of(), apiIds);
