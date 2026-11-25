@@ -128,12 +128,13 @@ public final class RecipeBridge1122 {
             }
         }
         smeltingIds = ids;
+        legacyconnector.v1_12_2.blusunrize.immersiveengineering.api.tool.BelljarHandler.generate(out);
         generateTags(out);
     }
 
     /** A digest of the legacy recipe registry and smelting list, to notice recipes added or removed after the last generation. */
     private static long state() {
-        long h = RECIPES.size() * 31L + SMELTING.size();
+        long h = RECIPES.size() * 31L + SMELTING.size() + legacyconnector.v1_12_2.blusunrize.immersiveengineering.api.tool.BelljarHandler.revision();
         for (IRecipe r : Registries1122.RECIPES.getValues()) h = h * 31 + System.identityHashCode(r);
         var listed = legacyconnector.v1_12_2.net.minecraft.item.crafting.FurnaceRecipes.instance().getSmeltingList();
         synchronized (listed) {
@@ -143,7 +144,7 @@ public final class RecipeBridge1122 {
     }
 
     public static boolean changedSinceGenerate() {
-        return (!RECIPES.isEmpty() || !SMELTING.isEmpty()) && state() != generatedState;
+        return (!RECIPES.isEmpty() || !SMELTING.isEmpty() || legacyconnector.v1_12_2.blusunrize.immersiveengineering.api.tool.BelljarHandler.revision() != 0) && state() != generatedState;
     }
 
     /** Whether a data pack or KubeJS removed the modern smelting recipe made from this legacy input key. */
@@ -215,7 +216,7 @@ public final class RecipeBridge1122 {
         return o;
     }
 
-    private static JsonElement result(ItemStack output) {
+    public static JsonElement result(ItemStack output) {
         net.minecraft.world.item.ItemStack modern = Stacks1122.toModern(output).copy();
         if (modern.isEmpty()) throw new IllegalArgumentException("empty result");
         if (modern.getCount() > modern.getMaxStackSize()) modern.setCount(modern.getMaxStackSize());
@@ -224,7 +225,7 @@ public final class RecipeBridge1122 {
     }
 
     /** Ingredient JSON, or null for an empty or inexpressible ingredient. */
-    private static JsonElement ingredient(Ingredient ing) {
+    public static JsonElement ingredient(Ingredient ing) {
         if (ing == null || ing == Ingredient.EMPTY) return null;
         if (ing instanceof OreIngredient ore) return tag(ore.mcc$ore());
         if (ing.mcc$source instanceof String name) return tag(name);

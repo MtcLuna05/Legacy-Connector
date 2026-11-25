@@ -31,7 +31,7 @@ public final class ItemBridge1122 {
     private ItemBridge1122() {}
 
     public static synchronized Item itemOf(Block block) {
-        Item item = BLOCK_ITEMS.get(block);
+        Item item = block instanceof NativeBlockWithVariants variants ? variants.legacyItem() : BLOCK_ITEMS.get(block);
         if (item == null && block != null && block.getRegistryName() != null && "minecraft".equals(block.getRegistryName().getNamespace())) {
             // a vanilla block (Blocks.LOG): its item is the vanilla item of the same name
             Item vanilla = Registries1122.ITEMS.getValue(block.getRegistryName());
@@ -82,7 +82,12 @@ public final class ItemBridge1122 {
         return out;
     }
 
+    /** A native provider has flattened the metadata of this legacy registry entry into distinct items. */
+    public interface NativeItemWithVariants { net.minecraft.world.item.Item nativeVariant(int meta); }
+    public interface NativeBlockWithVariants { Item legacyItem(); }
+
     public static synchronized net.minecraft.world.item.Item modern(Item item, int meta) {
+        if (item instanceof NativeItemWithVariants variants) return variants.nativeVariant(meta);
         Map<Integer, net.minecraft.world.item.Item> v = VARIANTS.get(item);
         if (v == null) return item.mcc$vanillaModern == null ? null : Vanilla1122.modernVariant(item, meta);
         net.minecraft.world.item.Item i = v.get(meta);
