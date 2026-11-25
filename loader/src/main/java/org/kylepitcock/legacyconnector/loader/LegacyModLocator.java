@@ -391,7 +391,7 @@ public final class LegacyModLocator implements IModFileCandidateLocator {
             if (legacy.isEmpty()) return;
             List<SideBySide.Unit> crossVersionUnits = dropDuplicateMods(legacy, SideBySide.enabled(LibraryBridges.readConfig(modsDir)));
 
-            List<LibraryBridges.Bridge> bridges = LibraryBridges.active(modsDir);
+            List<LibraryBridges.Bridge> bridges = LibraryBridges.forLegacySet(LibraryBridges.active(modsDir), legacy);
             SideBySide.setCurrent(SideBySide.NONE);
             NativeLibraries1201.setIsolated(Set.of());
             Map<LegacyJar, String> sideBySideNotes = Map.of();

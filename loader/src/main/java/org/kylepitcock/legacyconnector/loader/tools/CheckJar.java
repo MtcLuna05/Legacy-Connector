@@ -94,7 +94,7 @@ public final class CheckJar {
 
     public static void main(String[] args) throws Exception {
         // the bridges that need no modern mod (CoFH RF) are always active in the game: the shim replaces the shaded copies of their API
-        LegacyVersion.setBridgedRoots(org.kylepitcock.legacyconnector.loader.LibraryBridges.KNOWN.stream().filter(b -> b.modernModId() == null)
+        LegacyVersion.setBridgedRoots(org.kylepitcock.legacyconnector.loader.candidates.stream().filter(b -> b.modernModId() == null)
                 .map(org.kylepitcock.legacyconnector.loader.LibraryBridges.Bridge::apiRoot).toList());
         ShimIndex index;
         try (InputStream in = Files.newInputStream(Path.of(args[0]))) {
@@ -171,9 +171,10 @@ public final class CheckJar {
         org.kylepitcock.legacyconnector.loader.transform.Notch125To147.registerSet(jars);
         // As in a pack with Jade, JEI, Curios and Patchouli installed: bridged libraries are not translated, their API is relocated into the shim
         // (-Pbridges=false checks the legacy jars as plain mods instead).
+        var candidates = LibraryBridges.forLegacySet(LibraryBridges.KNOWN, jars);
         if (!"false".equalsIgnoreCase(LoaderFlags.CHECK_BRIDGES.get())) {
             boolean realCcl = jars.stream().anyMatch(j -> j.fileName().toLowerCase(java.util.Locale.ROOT).startsWith("codechickenlib"));
-            List<LibraryBridges.Bridge> bridges = LibraryBridges.KNOWN.stream().filter(b -> !(realCcl && "codechicken/lib/".equals(b.apiRoot()))).toList();
+            List<LibraryBridges.Bridge> bridges = candidates.stream().filter(b -> !(realCcl && "codechicken/lib/".equals(b.apiRoot()))).toList();
             LegacyVersion.setBridgedRoots(bridges.stream().map(LibraryBridges.Bridge::apiRoot).toList());
             for (LegacyJar jar : List.copyOf(jars)) {
                 LibraryBridges.Bridge replaced = LibraryBridges.replacing(jar, bridges);

@@ -45,6 +45,15 @@ public final class LibraryBridges {
             // mezz.jei.api, runtime compat/jei/Jei1122Bridge). JEI's API packages share names with the modern JEI's, so the legacy ones are relocated.
             // A JEI 1.12.2 jar itself (mod id "jei") is not loaded.
             new Bridge("jei", "mezz/jei/", "jei", "jei1122"),
+            // Stable Better Questing numeric IDs, completion and rewards in a migrated FTB Quests book.
+            new Bridge(null, "betterquesting/api/api/QuestingAPI", "ftbquests", "betterquesting1122"),
+            new Bridge(null, "betterquesting/api/api/ApiKey", "ftbquests", "betterquesting1122"),
+            new Bridge(null, "betterquesting/api/api/ApiReference", "ftbquests", "betterquesting1122"),
+            new Bridge(null, "betterquesting/api/questing/IQuest", "ftbquests", "betterquesting1122"),
+            new Bridge(null, "betterquesting/api/questing/IQuestDatabase", "ftbquests", "betterquesting1122"),
+            new Bridge(null, "betterquesting/api2/storage/IDatabase", "ftbquests", "betterquesting1122"),
+            new Bridge(null, "betterquesting/api2/storage/DBEntry", "ftbquests", "betterquesting1122"),
+            new Bridge(null, "betterquesting/api/enums/EnumQuestState", "ftbquests", "betterquesting1122"),
             // Native CraftTweaker hosts legacy add-on command callbacks under its Brigadier command tree.
             new Bridge("crafttweaker", "crafttweaker/mc1120/commands/CraftTweakerCommand", "crafttweaker", "crafttweaker1122"),
             new Bridge("crafttweaker", "crafttweaker/mc1120/commands/CTChatCommand", "crafttweaker", "crafttweaker1122"),
@@ -299,6 +308,12 @@ public final class LibraryBridges {
         }
         org.kylepitcock.legacyconnector.loader.transform.NativeClasses1201.setJars(nativeJars);
         return ids;
+    }
+
+    /** A state-only bridge must never intercept the original provider's own calls, even if its jar was renamed. */
+    public static List<Bridge> forLegacySet(List<Bridge> bridges, List<LegacyJar> jars) {
+        boolean originalQuests = jars.stream().flatMap(jar -> jar.mods.stream()).anyMatch(mod -> mod.legacyId.equalsIgnoreCase("betterquesting"));
+        return originalQuests ? bridges.stream().filter(bridge -> !bridge.configKey.equals("betterquesting1122")).toList() : bridges;
     }
 
     /** True if this legacy jar is the library a bridge replaces (it declares the bridged mod id). */
