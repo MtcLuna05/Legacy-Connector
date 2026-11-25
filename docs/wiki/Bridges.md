@@ -29,6 +29,12 @@ ID extenders, LWJGL 3 ports) are not loaded; client mods (JourneyMap, Inventory 
 
 New bridges are declared in `loader/.../LibraryBridges.java` and implemented under the shim namespace.
 
+## Original 1.12.2 APIs alongside a native replacement
+
+When an addon needs original Java classes that a native mod no longer ships, place a personal copy of the original Forge jar in `mods/1.12.2/api/`. If the native mod has a different ID, set `mods.alias.<legacy-id>=<native-id>` in `config/legacyconnector.properties`. The native provider must be installed and side-by-side libraries enabled. Keep the original jar out of the regular mod folders.
+
+Legacy Connector extracts the classes under each original mod entry point's package into a local library. It relocates those classes and their 1.12.2 callers together. The native mod owns its original packages, resources and lifecycle. The extracted library contains no original resources, service registrations, automatic subscribers or configuration registrations. APIs that rely on the old mod's startup callbacks or register data in an old registry still need an adapter. For example, an original Mantle jar supplies Pulsar classes to Natura beside modern Mantle, while Tinkers material addons need a separate integration with the native material registry.
+
 ## Library decision order
 
 A legacy library (any jar other legacy mods depend on) can clash with a native NeoForge 1.21.1 jar of the same mod id or with another legacy

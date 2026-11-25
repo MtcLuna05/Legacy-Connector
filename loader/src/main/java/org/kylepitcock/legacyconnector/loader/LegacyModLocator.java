@@ -392,6 +392,11 @@ public final class LegacyModLocator implements IModFileCandidateLocator {
             List<SideBySide.Unit> crossVersionUnits = dropDuplicateMods(legacy, SideBySide.enabled(LibraryBridges.readConfig(modsDir)));
 
             List<LibraryBridges.Bridge> bridges = LibraryBridges.active(modsDir);
+            List<SideBySide.Unit> apiUnits = SideBySide.enabled(LibraryBridges.readConfig(modsDir))
+                    ? LegacyApiLibraries1122.discover(modsDir, gameDir.resolve(".legacyconnector/api"), LibraryBridges.seenModernIds(), legacy)
+                    : List.of();
+            crossVersionUnits = new ArrayList<>(crossVersionUnits);
+            crossVersionUnits.addAll(apiUnits);
             SideBySide.setCurrent(SideBySide.NONE);
             NativeLibraries1201.setIsolated(Set.of());
             Map<LegacyJar, String> sideBySideNotes = Map.of();
@@ -425,6 +430,7 @@ public final class LegacyModLocator implements IModFileCandidateLocator {
             liteNotes = liteLoaderNotes(List.of(modsDir, modsDir.resolve("1.5.2"), modsDir.resolve("1.6.4"), modsDir.resolve("1.7.10"), modsDir.resolve("1.12.2")));
             LegacyVersion.setBridgedRoots(bridges.stream().map(LibraryBridges.Bridge::apiRoot).toList());
             List<String> present = new ArrayList<>(legacy.stream().flatMap(j -> j.mods.stream()).map(m -> m.legacyId).toList());
+            for (SideBySide.Unit u : apiUnits) present.add(u.modId());
             for (LibraryBridges.Bridge b : bridges) if (b.legacyModId() != null) present.add(b.legacyModId());
             // APIs a jar declares (@API in a package-info) were mods to FML: @Optional and dependencies name them
             // (Forestry's BuildCraft pipe code is @Optional.Method(modid = "BuildCraftAPI|transport")).
