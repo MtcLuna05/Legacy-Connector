@@ -8,11 +8,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CopyOnWriteArraySet;
 import legacyconnector.v1_12_2.net.minecraftforge.fml.common.Loader;
 import legacyconnector.v1_12_2.net.minecraftforge.fml.common.LoaderState;
@@ -22,6 +24,9 @@ import org.slf4j.LoggerFactory;
 /** Fills the static fields of {@link Config} classes from the mod's config file (and writes the defaults back). */
 public final class ConfigManager {
     private static final Logger LOG = LoggerFactory.getLogger("LegacyConnector/Config");
+    // Earlier shim builds expose lists by mod ID and files by "modid/configName".
+    private static final Map<String, List<Class<?>>> CLASSES = new ConcurrentHashMap<>();
+    private static final Map<String, Configuration> FILES = new ConcurrentHashMap<>();
     // Early config loaders access both of Forge's maps by reflection.
     private static final Map<String, Set<Class<?>>> MOD_CONFIG_CLASSES = new ConcurrentHashMap<>();
     /** Forge's table of loaded config files by absolute path (First Aid reads it by reflection). */
@@ -40,16 +45,20 @@ public final class ConfigManager {
         Config c = cls.getAnnotation(Config.class);
         if (c == null) return;
         MOD_CONFIG_CLASSES.computeIfAbsent(c.modid(), k -> new CopyOnWriteArraySet<>()).add(cls);
+        CLASSES.compute(c.modid(), (id, classes) -> {
+            if (classes == null) classes = new CopyOnWriteArrayList<>();
+            if (!classes.contains(cls)) classes.add(cls);
+            return classes;
+        });
     }
 
     public static void sync(String modid, Config.Type type) {
-        for (Class<?> cls : MOD_CONFIG_CLASSES.getOrDefault(modid, Set.of())) {
+        for (Class<?> cls : getModConfigClasses(modid)) {
             Config c = cls.getAnnotation(Config.class);
             if (c.type() != type) continue;
             try {
                 String name = c.name().isEmpty() ? modid : c.name();
-                File file = new File(configDir, name + ".cfg");
-                Configuration cfg = CONFIGS.computeIfAbsent(file.getAbsolutePath(), key -> new Configuration(file));
+                Configuration cfg = fileFor(modid, name);
                 boolean loading = !Loader.instance().hasReachedState(LoaderState.AVAILABLE);
                 syncStaticCategories(cfg, cls, modid, c.category(), loading);
                 cfg.save();
@@ -71,15 +80,26 @@ public final class ConfigManager {
         Configuration cfg = CONFIGS.get(path.getAbsolutePath());
         if (cfg == null) {
             sync(modid, Config.Type.INSTANCE);
-            cfg = CONFIGS.computeIfAbsent(path.getAbsolutePath(), key -> new Configuration(path));
         }
+        return fileFor(modid, file);
+    }
+
+    private static Configuration fileFor(String modid, String name) {
+        File path = new File(configDir, name + ".cfg").getAbsoluteFile();
+        String qualifiedName = modid + "/" + name;
+        Configuration cfg = CONFIGS.computeIfAbsent(path.getPath(), key -> {
+            Configuration old = FILES.get(qualifiedName);
+            if (old != null && old.getConfigFile() != null && path.equals(old.getConfigFile().getAbsoluteFile())) return old;
+            return new Configuration(path);
+        });
+        FILES.put(qualifiedName, cfg);
         return cfg;
     }
 
     /** The categories of a mod's {@link Config} classes in their config files (what Forge's config GUI lists for the mod). */
     public static List<ConfigCategory> mcc$categories(String modid) {
         List<ConfigCategory> out = new ArrayList<>();
-        for (Class<?> cls : MOD_CONFIG_CLASSES.getOrDefault(modid, Set.of())) {
+        for (Class<?> cls : getModConfigClasses(modid)) {
             Config c = cls.getAnnotation(Config.class);
             String name = c.name().isEmpty() ? modid : c.name();
             Configuration cfg = CONFIGS.get(new File(configDir, name + ".cfg").getAbsolutePath());
@@ -89,7 +109,9 @@ public final class ConfigManager {
     }
 
     public static Class<?>[] getModConfigClasses(String modid) {
-        return MOD_CONFIG_CLASSES.getOrDefault(modid, Set.of()).toArray(new Class<?>[0]);
+        Set<Class<?>> classes = new LinkedHashSet<>(CLASSES.getOrDefault(modid, List.of()));
+        classes.addAll(MOD_CONFIG_CLASSES.getOrDefault(modid, Set.of()));
+        return classes.toArray(new Class<?>[0]);
     }
 
     private static String nameOf(Field f) {
@@ -113,6 +135,12 @@ public final class ConfigManager {
 
     /** Forge 1.12 entry point used by mods that load annotated config classes before FML preInit. */
     private static void sync(Configuration cfg, Class<?> cls, String modid, String category, boolean loading, Object instance) {
+        Config annotation = cls.getAnnotation(Config.class);
+        if (instance == null && annotation != null) {
+            mcc$register(cls);
+            String name = annotation.name().isEmpty() ? modid : annotation.name();
+            FILES.put(modid + "/" + name, cfg);
+        }
         Set<Object> ancestors = Collections.newSetFromMap(new IdentityHashMap<>());
         if (instance != null) ancestors.add(instance);
         syncFields(cfg, cls, modid, category, loading, instance, ancestors);
