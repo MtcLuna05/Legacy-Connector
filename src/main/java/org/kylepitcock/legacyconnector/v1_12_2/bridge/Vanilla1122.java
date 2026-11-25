@@ -141,7 +141,7 @@ public final class Vanilla1122 {
         ResourceLocation id = BuiltInRegistries.ITEM.getKey(modern);
         Item stand = STAND_INS.get(modern);
         Item i = stand != null ? stand : wrap(modern);
-        i.setRegistryName(id.getNamespace(), id.getPath());
+        if (i.getRegistryName() == null) i.setRegistryName(id.getNamespace(), id.getPath());
         i.mcc$modern = modern;
         i.mcc$vanillaModern = modern;
         ITEM_REVERSE.put(modern, i);
