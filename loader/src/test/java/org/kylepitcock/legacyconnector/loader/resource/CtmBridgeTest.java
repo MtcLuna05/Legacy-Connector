@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
+import org.kylepitcock.legacyconnector.loader.LegacyVersion;
 
 class CtmBridgeTest {
     private static byte[] sheet(int size) throws Exception {
@@ -28,7 +29,7 @@ class CtmBridgeTest {
 
     @Test
     void randomSheetBecomesItsFirstTileAndGetsProperties() throws Exception {
-        var converter = new LegacyResourceConverter();
+        var converter = new LegacyResourceConverter(LegacyVersion.V1_7_10);
         converter.accept("assets/chisel/textures/blocks/stone/chaotic.png", sheet(32));
         converter.accept("assets/chisel/textures/blocks/stone/chaotic.png.mcmeta", meta("{\"ctm\":{\"ctm_version\":1,\"type\":\"random\",\"extra\":{\"size\":2}}}"));
         Map<String, byte[]> out = converter.finish();
@@ -44,7 +45,7 @@ class CtmBridgeTest {
 
     @Test
     void patternSheetRepeats() throws Exception {
-        var converter = new LegacyResourceConverter();
+        var converter = new LegacyResourceConverter(LegacyVersion.V1_7_10);
         converter.accept("assets/chisel/textures/blocks/stone/array.png", sheet(32));
         converter.accept("assets/chisel/textures/blocks/stone/array.png.mcmeta", meta("{\"ctm\":{\"type\":\"pattern\",\"extra\":{\"size\":2}}}"));
         String props = new String(converter.finish().get("assets/minecraft/optifine/ctm/legacyconnector/chisel/blocks_stone_array/ctm.properties"), StandardCharsets.UTF_8);
@@ -54,7 +55,7 @@ class CtmBridgeTest {
 
     @Test
     void otherTypesAndOddSheetsAreLeftAlone() throws Exception {
-        var converter = new LegacyResourceConverter();
+        var converter = new LegacyResourceConverter(LegacyVersion.V1_7_10);
         byte[] png = sheet(16);
         converter.accept("assets/chisel/textures/blocks/a.png", png);
         converter.accept("assets/chisel/textures/blocks/a.png.mcmeta", meta("{\"ctm\":{\"type\":\"ctm\"}}"));

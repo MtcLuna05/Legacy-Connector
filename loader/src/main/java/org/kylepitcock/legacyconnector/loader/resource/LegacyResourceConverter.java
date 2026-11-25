@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import org.kylepitcock.legacyconnector.loader.LegacyVersion;
 
 /**
  * Mechanical, registry-independent asset fixes applied while a legacy jar is rewritten.
@@ -41,6 +42,12 @@ public final class LegacyResourceConverter {
               ]
             }
             """;
+
+    private final LegacyVersion version;
+
+    public LegacyResourceConverter(LegacyVersion version) {
+        this.version = version;
+    }
 
     private final Map<String, byte[]> output = new LinkedHashMap<>();
     private final Map<String, Map<String, String>> langs = new LinkedHashMap<>();
@@ -99,7 +106,9 @@ public final class LegacyResourceConverter {
             return true;
         }
         if (modern.matches("assets/[^/]+/sounds\\.json")) {
-            data = convertSounds(data, modern.substring("assets/".length(), modern.indexOf('/', "assets/".length())));
+            String namespace = modern.substring("assets/".length(), modern.indexOf('/', "assets/".length()));
+            // 1.12 SoundListSerializer constructs a ResourceLocation directly for both file and event references.
+            data = convertSounds(data, version == LegacyVersion.V1_12_2 ? "minecraft" : namespace);
         } else if (modern.endsWith(".mcmeta")) {
             data = sanitizeMcmeta(data);
         } else if (modern.endsWith(".json") && modern.contains("/models/") && !isVanillaShapedModel(data)) {
