@@ -20,6 +20,9 @@ public class OreDictionary {
 
     private static final List<String> idToName = new ArrayList<>();
     private static final Map<String, Integer> nameToId = new HashMap<>();
+    // Older Connector builds exposed these names to reflective consumers.
+    private static final List<String> ID_TO_NAME = idToName;
+    private static final Map<String, Integer> NAME_TO_ID = nameToId;
     /** Index = ore id, like Forge's field of the same name (mods remove an ore by reflection: RebornCore's OreUtil.remove replaces the list at the id). */
     private static final List<NonNullList<ItemStack>> idToStack = new ArrayList<>();
     // Forge exposes the same backing ore lists in two independently indexed tables.
