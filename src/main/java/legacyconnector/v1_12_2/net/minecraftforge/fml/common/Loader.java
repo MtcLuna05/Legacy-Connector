@@ -196,10 +196,9 @@ public class Loader {
         return LegacyModContainer1122.active();
     }
 
-    /** Makes a container the one registrations are attributed to (null clears it); only the layer's own containers can be active. */
+    /** Makes a container the owner of registrations, including the containers supplied by coremod plugins. */
     public void setActiveModContainer(ModContainer container) {
-        if (container == null) LegacyModContainer1122.setActive(null);
-        else if (container instanceof LegacyModContainer1122 c) LegacyModContainer1122.setActive(c);
+        LegacyModContainer1122.setActive(container);
     }
 
     private static volatile ModClassLoader mcc$modClassLoader;
