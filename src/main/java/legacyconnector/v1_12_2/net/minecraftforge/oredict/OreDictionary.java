@@ -18,40 +18,58 @@ public class OreDictionary {
     /** The list returned for names nobody registered (shared; mods compare against it). */
     public static final NonNullList<ItemStack> EMPTY_LIST = NonNullList.create();
 
-    private static final List<String> ID_TO_NAME = new ArrayList<>();
-    private static final Map<String, Integer> NAME_TO_ID = new HashMap<>();
+    private static final List<String> idToName = new ArrayList<>();
+    private static final Map<String, Integer> nameToId = new HashMap<>();
     /** Index = ore id, like Forge's field of the same name (mods remove an ore by reflection: RebornCore's OreUtil.remove replaces the list at the id). */
     private static final List<NonNullList<ItemStack>> idToStack = new ArrayList<>();
+    // Forge exposes the same backing ore lists in two independently indexed tables.
+    private static final List<NonNullList<ItemStack>> idToStackUn = new ArrayList<>();
+    private static final Map<Integer, List<Integer>> stackToId = new HashMap<>();
 
     static {
         VanillaOres.register();
     }
 
     public static synchronized int getOreID(String name) {
-        Integer id = NAME_TO_ID.get(name);
+        Integer id = nameToId.get(name);
         if (id == null) {
-            id = ID_TO_NAME.size();
-            ID_TO_NAME.add(name);
-            NAME_TO_ID.put(name, id);
-            idToStack.add(NonNullList.create());
+            id = idToName.size();
+            idToName.add(name);
+            nameToId.put(name, id);
+            NonNullList<ItemStack> stacks = NonNullList.create();
+            idToStack.add(stacks);
+            idToStackUn.add(stacks);
         }
         return id;
     }
 
-    /** Forge rebuilt its stack-to-ids cache after registry changes; ids here are looked up from the live lists, so there is nothing to rebuild. */
-    public static void rebakeMap() {
+    public static synchronized void rebakeMap() {
+        stackToId.clear();
+        for (int id = 0; id < idToStack.size(); id++) {
+            for (ItemStack stack : idToStack.get(id)) {
+                if (!stack.isEmpty()) indexStack(id, stack);
+            }
+        }
+    }
+
+    private static void indexStack(int oreId, ItemStack stack) {
+        int key = Item.getIdFromItem(stack.getItem());
+        int damage = stack.getItemDamage();
+        if (damage != WILDCARD_VALUE) key |= (damage + 1) << 16;
+        List<Integer> ids = stackToId.computeIfAbsent(key, unused -> new ArrayList<>());
+        if (!ids.contains(oreId)) ids.add(oreId);
     }
 
     public static synchronized String getOreName(int id) {
-        return id >= 0 && id < ID_TO_NAME.size() ? ID_TO_NAME.get(id) : "Unknown";
+        return id >= 0 && id < idToName.size() ? idToName.get(id) : "Unknown";
     }
 
     public static synchronized String[] getOreNames() {
-        return ID_TO_NAME.toArray(new String[0]);
+        return idToName.toArray(new String[0]);
     }
 
     public static synchronized boolean doesOreNameExist(String name) {
-        return NAME_TO_ID.containsKey(name);
+        return nameToId.containsKey(name);
     }
 
     public static synchronized int[] getOreIDs(ItemStack stack) {
@@ -76,7 +94,7 @@ public class OreDictionary {
 
     public static synchronized NonNullList<ItemStack> getOres(String name, boolean alwaysCreateEntry) {
         NonNullList<ItemStack> out = NonNullList.create();
-        Integer id = alwaysCreateEntry ? Integer.valueOf(getOreID(name)) : NAME_TO_ID.get(name);
+        Integer id = alwaysCreateEntry ? Integer.valueOf(getOreID(name)) : nameToId.get(name);
         if (id != null) for (ItemStack s : idToStack.get(id)) if (!s.isEmpty()) out.add(s);
         return out;
     }
@@ -112,7 +130,9 @@ public class OreDictionary {
         int id = getOreID(name);
         synchronized (OreDictionary.class) {
             for (ItemStack have : idToStack.get(id)) if (ItemStack.areItemsEqual(have, ore)) return;
-            idToStack.get(id).add(ore.copy());
+            ItemStack stored = ore.copy();
+            indexStack(id, stored);
+            idToStack.get(id).add(stored);
         }
         MinecraftForge.EVENT_BUS.post(new OreRegisterEvent(name, ore));
     }
@@ -122,7 +142,7 @@ public class OreDictionary {
         for (int i = 0; i < idToStack.size(); i++) {
             List<ItemStack> live = new ArrayList<>();
             for (ItemStack s : idToStack.get(i)) if (!s.isEmpty()) live.add(s);
-            out.put(ID_TO_NAME.get(i), live);
+            out.put(idToName.get(i), live);
         }
         return out;
     }
