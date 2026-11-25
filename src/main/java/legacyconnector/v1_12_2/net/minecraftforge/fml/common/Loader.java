@@ -2,6 +2,7 @@ package legacyconnector.v1_12_2.net.minecraftforge.fml.common;
 
 import org.kylepitcock.legacyconnector.core.flags.Flags;
 import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,11 +17,21 @@ import org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122;
 public class Loader {
     public static final String MC_VERSION = "1.12.2";
     /** Forge's static game-root field, read reflectively by legacy libraries such as B.A.S.E. */
-    public static final File minecraftDir = FMLPaths.GAMEDIR.get().toFile();
+    public static File minecraftDir = mcc$resolveMinecraftDir(FMLPaths.GAMEDIR.get());
     private static final Loader INSTANCE = new Loader();
 
     public static Loader instance() {
+        mcc$refreshMinecraftDir();
         return INSTANCE;
+    }
+
+    /** Game paths are initialized after some legacy shims are first touched by config setup. */
+    public static void mcc$refreshMinecraftDir() {
+        minecraftDir = mcc$resolveMinecraftDir(FMLPaths.GAMEDIR.get());
+    }
+
+    public static File mcc$resolveMinecraftDir(Path gameDir) {
+        return (gameDir == null ? Path.of(System.getProperty("user.dir", ".")) : gameDir).toFile();
     }
 
     /** FML's mod discoverer; coremods and mixin loaders read it by reflection (EnderCore's annotation mixins ask its ASM data table). */
@@ -54,6 +65,7 @@ public class Loader {
     /** Legacy mixins intercept this boundary before per-mod handlers run. Reloading a world only resets the state. */
     public static void mcc$distributeState(LoaderState state, Object... eventData) {
         if (state == mcc$state) return;
+        mcc$refreshMinecraftDir();
         mcc$state = state;
         try {
             INSTANCE.modController.distributeStateMessage(state, eventData);
