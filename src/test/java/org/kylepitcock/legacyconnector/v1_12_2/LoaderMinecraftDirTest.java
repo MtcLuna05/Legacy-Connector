@@ -14,8 +14,14 @@ class LoaderMinecraftDirTest {
     @TempDir Path gameDir;
 
     @Test
-    void exposesGameRootThroughForgeStaticFieldForReflectiveLibraries() throws Exception {
+    void fallsBackToWorkingDirectoryBeforeFmlConfiguresGamePath() {
+        assertEquals(Path.of(System.getProperty("user.dir", ".")).toFile(), Loader.mcc$resolveMinecraftDir(null));
+    }
+
+    @Test
+    void exposesConfiguredGameRootThroughForgeStaticFieldForReflectiveLibraries() throws Exception {
         FMLPaths.loadAbsolutePaths(gameDir);
+        Loader.mcc$refreshMinecraftDir();
 
         var field = Loader.class.getDeclaredField("minecraftDir");
         assertTrue(Modifier.isStatic(field.getModifiers()));
