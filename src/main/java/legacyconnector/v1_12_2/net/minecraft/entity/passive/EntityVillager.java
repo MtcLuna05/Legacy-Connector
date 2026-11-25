@@ -69,7 +69,11 @@ public class EntityVillager extends EntityAgeable implements INpc, IMerchant {
             case 3 -> net.minecraft.world.entity.npc.VillagerProfession.ARMORER;
             case 4 -> net.minecraft.world.entity.npc.VillagerProfession.BUTCHER;
             case 5 -> net.minecraft.world.entity.npc.VillagerProfession.NITWIT;
-            default -> net.minecraft.world.entity.npc.VillagerProfession.NONE;
+            default -> {
+                var entry = legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.VillagerRegistry.getById(id);
+                var modern = entry == null ? null : entry.mcc$modern();
+                yield modern == null ? net.minecraft.world.entity.npc.VillagerProfession.NONE : modern;
+            }
         };
     }
 
@@ -82,6 +86,12 @@ public class EntityVillager extends EntityAgeable implements INpc, IMerchant {
                 || p == net.minecraft.world.entity.npc.VillagerProfession.TOOLSMITH) return 3;
         if (p == net.minecraft.world.entity.npc.VillagerProfession.BUTCHER || p == net.minecraft.world.entity.npc.VillagerProfession.LEATHERWORKER) return 4;
         if (p == net.minecraft.world.entity.npc.VillagerProfession.NITWIT) return 5;
+        var key = net.minecraft.core.registries.BuiltInRegistries.VILLAGER_PROFESSION.getKey(p);
+        if (key != null) {
+            var id = org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.VILLAGER_PROFESSIONS.getID(
+                    new legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation(key.toString()));
+            if (id >= 0) return id;
+        }
         return 0;
     }
 
@@ -104,7 +114,7 @@ public class EntityVillager extends EntityAgeable implements INpc, IMerchant {
         var v = mcc$villager();
         if (v != null) return mcc$legacyProfession(v.getVillagerData().getProfession());
         Integer p = dataManager.get(PROFESSION);
-        return p == null ? 0 : Math.max(p % 6, 0);
+        return p == null ? 0 : Math.max(p, 0);
     }
 
     private legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.VillagerRegistry.VillagerProfession mcc$forgeProfession;

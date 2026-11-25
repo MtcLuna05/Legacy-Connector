@@ -93,10 +93,11 @@ public final class Registries1122 {
             reg.registerVanilla(entry);
         }
     }
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    public static final Reg VILLAGER_PROFESSIONS = new Reg(null, o -> {});
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    public static final Reg POTION_TYPES = new Reg(null, o -> {});
+    public static final Reg<legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.VillagerRegistry.VillagerProfession> VILLAGER_PROFESSIONS =
+            new Reg<>(legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.VillagerRegistry.VillagerProfession.class,
+                    legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.VillagerRegistry.VillagerProfession::mcc$registerModern);
+    public static final Reg<legacyconnector.v1_12_2.net.minecraft.potion.PotionType> POTION_TYPES =
+            new Reg<>(legacyconnector.v1_12_2.net.minecraft.potion.PotionType.class, o -> {});
     public static final Reg<legacyconnector.v1_12_2.net.minecraft.potion.Potion> POTIONS = new Reg<>(legacyconnector.v1_12_2.net.minecraft.potion.Potion.class, org.kylepitcock.legacyconnector.v1_12_2.entity.Effects1122::register);
     public static final Reg<legacyconnector.v1_12_2.net.minecraft.enchantment.Enchantment> ENCHANTMENTS =
             new Reg<>(legacyconnector.v1_12_2.net.minecraft.enchantment.Enchantment.class, e -> {});
