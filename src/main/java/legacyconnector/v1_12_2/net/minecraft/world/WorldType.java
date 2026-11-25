@@ -39,7 +39,8 @@ public class WorldType {
 
     private static String mcc$activeMod() {
         var owner = org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.active();
-        return owner == null ? "legacyconnector" : owner.record().modernId;
+        if (owner instanceof org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122 legacy) return legacy.record().modernId;
+        return owner == null ? "legacyconnector" : owner.getModId();
     }
 
     /** Id of the world preset generated for a mod's world type. */

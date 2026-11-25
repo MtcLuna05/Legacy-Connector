@@ -1,6 +1,7 @@
 package legacyconnector.v1_12_2.net.minecraftforge.fml.common.eventhandler;
 
 import java.lang.annotation.Annotation;
+import legacyconnector.v1_12_2.net.minecraftforge.fml.common.ModContainer;
 import org.kylepitcock.legacyconnector.core.event.ReflectiveEventBus;
 
 public class EventBus {
@@ -38,7 +39,7 @@ public class EventBus {
         @Override
         public Object enter(Object ownerToken) {
             var previous = org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.active();
-            org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.setActive((org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122) ownerToken);
+            org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.setActive((ModContainer) ownerToken);
             return org.kylepitcock.legacyconnector.v1_12_2.client.RenderShift1122.worldLast && org.kylepitcock.legacyconnector.v1_12_2.client.ClientEvents1122.enterOwner(ownerToken)
                     ? new Shifted(previous) : previous;
         }
@@ -49,7 +50,7 @@ public class EventBus {
                 org.kylepitcock.legacyconnector.v1_12_2.client.ClientEvents1122.exitOwner(true);
                 saved = shifted.previous();
             }
-            org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.setActive((org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122) saved);
+            org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.setActive((ModContainer) saved);
         }
     };
 
