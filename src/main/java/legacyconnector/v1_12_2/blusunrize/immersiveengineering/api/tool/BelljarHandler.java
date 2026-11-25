@@ -3,9 +3,6 @@ package legacyconnector.v1_12_2.blusunrize.immersiveengineering.api.tool;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.nio.charset.StandardCharsets;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.function.Supplier;
 import legacyconnector.v1_12_2.net.minecraft.block.Block;
 import legacyconnector.v1_12_2.net.minecraft.block.state.IBlockState;
 import legacyconnector.v1_12_2.net.minecraft.item.Item;
@@ -20,14 +17,6 @@ import org.kylepitcock.legacyconnector.v1_12_2.bridge.Stacks1122;
 /** A standard 1.12 crop registration becomes a recipe for the native garden cloche. */
 public class BelljarHandler {
     public static final DefaultPlantHandler cropHandler = new DefaultPlantHandler();
-    private static final Map<String, byte[]> RECIPES = new LinkedHashMap<>();
-    private static long revision;
-
-    public static synchronized long revision() { return revision; }
-
-    public static synchronized void generate(Map<String, Supplier<byte[]>> out) {
-        RECIPES.forEach((path, json) -> out.put(path, () -> json));
-    }
 
     public static class DefaultPlantHandler {
         public void register(ItemStack seed, ItemStack[] outputs, Object soil, IBlockState... renderStates) {
@@ -59,12 +48,9 @@ public class BelljarHandler {
             render.addProperty("block", BuiltInRegistries.BLOCK.getKey(plant).toString());
             json.add("render", render);
             var id = BuiltInRegistries.ITEM.getKey(Stacks1122.toModern(seed).getItem());
-            synchronized (BelljarHandler.class) {
-                // In 1.12 register replaces the previous output/soil mapping for this seed.
-                RECIPES.put("data/legacyconnector/recipe/cloche_1122/" + id.getNamespace() + "/" + id.getPath() + ".json",
-                        json.toString().getBytes(StandardCharsets.UTF_8));
-                revision++;
-            }
+            // In 1.12 register replaces the previous output/soil mapping for this seed.
+            RecipeBridge1122.putMachineRecipe("data/legacyconnector/recipe/cloche_1122/" + id.getNamespace() + "/" + id.getPath() + ".json",
+                    json.toString().getBytes(StandardCharsets.UTF_8));
         }
     }
 }
