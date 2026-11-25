@@ -33,7 +33,7 @@ public final class LibraryBridges {
      */
     public record Bridge(String legacyModId, String apiRoot, String modernModId, String configKey) {}
 
-    public static final List<Bridge> KNOWN = List.of(
+    public static final List<Bridge> KNOWN = org.kylepitcock.legacyconnector.loader.compat.NativeApiBridges1122.with(List.of(
             new Bridge("Baubles", "baubles/api/", "curios", "baubles"),
             // Mods also call Baubles' PlayerHandler / InventoryBaubles directly (Botania's Flight Tiara and Travel Belt).
             new Bridge("Baubles", "baubles/common/", "curios", "baubles"),
@@ -45,7 +45,6 @@ public final class LibraryBridges {
             // mezz.jei.api, runtime compat/jei/Jei1122Bridge). JEI's API packages share names with the modern JEI's, so the legacy ones are relocated.
             // A JEI 1.12.2 jar itself (mod id "jei") is not loaded.
             new Bridge("jei", "mezz/jei/", "jei", "jei1122"),
-            new Bridge("avaritia", "morph/avaritia/", "avaritia", "avaritia1122"),
             // Native CraftTweaker hosts legacy add-on command callbacks under its Brigadier command tree.
             new Bridge("crafttweaker", "crafttweaker/mc1120/commands/CraftTweakerCommand", "crafttweaker", "crafttweaker1122"),
             new Bridge("crafttweaker", "crafttweaker/mc1120/commands/CTChatCommand", "crafttweaker", "crafttweaker1122"),
@@ -74,7 +73,7 @@ public final class LibraryBridges {
             new Bridge(null, "com/gtnewhorizon/gtnhmixins/", null, "gtnhmixins"),
             // Interfaces and annotations that engine mods (Angelica, Hodgepodge) export for other mods to implement; the engine mods are never loaded.
             new Bridge(null, "com/gtnewhorizons/angelica/api/", null, "angelica"),
-            new Bridge(null, "com/mitchej123/hodgepodge/textures/", null, "hodgepodge"));
+            new Bridge(null, "com/mitchej123/hodgepodge/textures/", null, "hodgepodge")));
 
     /** One row of {@code engine-mods.tsv}: a mod that only makes sense on its own engine (see {@link #engineMods()}). */
     public record EngineMod(String id, Set<String> versions, List<String> names, String replacement, String reason) {}

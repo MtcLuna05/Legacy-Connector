@@ -365,6 +365,8 @@ public final class Registries1122 {
                     }
                 }
             }
+            if (v == null && key != null && (type == Block.class || type == Item.class))
+                v = (V) org.kylepitcock.legacyconnector.compat.mods.mysticalagriculture.CropAliases.lookup(key, type);
             if (v == null && key != null && type == Item.class && !BRIDGED_NAMESPACES.isEmpty() && BRIDGED_NAMESPACES.contains(key.getNamespace())) {
                 // an item of a modern mod a bridge stands in for a legacy library with (Patchouli's guide book): wrapped like a vanilla one
                 var id = net.minecraft.resources.ResourceLocation.tryBuild(key.getNamespace(), key.getPath());
