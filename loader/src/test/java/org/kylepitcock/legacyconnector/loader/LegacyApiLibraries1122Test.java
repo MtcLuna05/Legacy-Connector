@@ -52,6 +52,53 @@ class LegacyApiLibraries1122Test {
         }
     }
 
+    @Test void loadForgeApiPackagesOutsideTheModEntrypointPackage(@TempDir Path dir) throws Exception {
+        Path mods = dir.resolve("mods");
+        Path api = Files.createDirectories(mods.resolve("1.12.2/api")).resolve("example.jar");
+        try (var out = new ZipOutputStream(Files.newOutputStream(api))) {
+            ClassWriter modClass = new ClassWriter(0);
+            modClass.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, "test/library/Example", null, "java/lang/Object", null);
+            var mod = modClass.visitAnnotation("Lnet/minecraftforge/fml/common/Mod;", true);
+            mod.visit("modid", "example");
+            mod.visit("acceptedMinecraftVersions", "[1.12.2]");
+            mod.visitEnd();
+            modClass.visitEnd();
+            out.putNextEntry(new ZipEntry("test/library/Example.class"));
+            out.write(modClass.toByteArray());
+            out.closeEntry();
+
+            ClassWriter packageInfo = new ClassWriter(0);
+            packageInfo.visit(Opcodes.V1_8, Opcodes.ACC_ABSTRACT | Opcodes.ACC_INTERFACE, "test/publicapi/package-info", null,
+                    "java/lang/Object", null);
+            var declaredApi = packageInfo.visitAnnotation("Lnet/minecraftforge/fml/common/API;", true);
+            declaredApi.visit("provides", "example.api");
+            declaredApi.visit("apiVersion", "1.0");
+            declaredApi.visit("owner", "example");
+            declaredApi.visitEnd();
+            packageInfo.visitEnd();
+            out.putNextEntry(new ZipEntry("test/publicapi/package-info.class"));
+            out.write(packageInfo.toByteArray());
+            out.closeEntry();
+
+            ClassWriter apiClass = new ClassWriter(0);
+            apiClass.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, "test/publicapi/Type", null, "java/lang/Object", null);
+            apiClass.visitEnd();
+            out.putNextEntry(new ZipEntry("test/publicapi/Type.class"));
+            out.write(apiClass.toByteArray());
+            out.closeEntry();
+        }
+
+        var jars = new ArrayList<LegacyJar>();
+        var units = LegacyApiLibraries1122.discover(mods, dir.resolve("work"), Set.of("example"), jars);
+        assertEquals(1, units.size());
+        assertEquals("legacyconnector_relocated/sbs_1_12_2/test/publicapi/Type",
+                SideBySide.of(units).mapClass(LegacyVersion.V1_12_2, "test/publicapi/Type"));
+        try (var zip = new ZipFile(jars.getFirst().path.toFile())) {
+            assertNotNull(zip.getEntry("test/publicapi/Type.class"),
+                    "classes in Forge-declared API packages must accompany the mod's entrypoint package");
+        }
+    }
+
     @Test void loadTConstructApiBesideItsNativeReplacement(@TempDir Path dir) throws Exception {
         Path mods = dir.resolve("mods");
         Path api = Files.createDirectories(mods.resolve("1.12.2/api")).resolve("tconstruct-api.jar");
