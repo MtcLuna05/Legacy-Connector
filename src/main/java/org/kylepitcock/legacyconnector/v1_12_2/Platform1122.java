@@ -336,6 +336,7 @@ public final class Platform1122 implements LegacyPlatform {
     /** The capabilities Forge itself registers exist before any mod's preInit. */
     @Override
     public void beforePreInit() {
+        org.kylepitcock.legacyconnector.v1_12_2.bridge.OreDictionaryMigrations1122.load();
         org.kylepitcock.legacyconnector.compat.groovyscript.GroovyScript1122Compat.prepareLegacyDecompiler();
         org.kylepitcock.legacyconnector.compat.Compat1122.beforePreInit();
         legacyconnector.v1_12_2.net.minecraftforge.fluids.capability.CapabilityFluidHandler.register();
@@ -425,6 +426,8 @@ public final class Platform1122 implements LegacyPlatform {
         post(new legacyconnector.v1_12_2.net.minecraftforge.event.RegistryEvent.Register<>(
                 org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.ITEMS));
         injectObjectHolders(); // later registry events (recipes) read the holders
+        // Native replacements need to be present before recipe registry events and legacy postInit callbacks query OreDict.
+        org.kylepitcock.legacyconnector.v1_12_2.bridge.OreDictionaryMigrations1122.bindItems();
         // Forge 1.12 posted the other registries sorted by name and filled the object holders after each one: Vampirism's skills
         // (vampirism:skills) are built from the actions registered before them (vampirism:actions) through holder fields; and a
         // mod registry named before "minecraft:" (bloodmagic:blood_orbs) is complete before the recipes event reads its holders

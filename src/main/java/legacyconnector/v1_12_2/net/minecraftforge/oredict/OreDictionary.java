@@ -28,6 +28,8 @@ public class OreDictionary {
     // Forge exposes the same backing ore lists in two independently indexed tables.
     private static final List<NonNullList<ItemStack>> idToStackUn = new ArrayList<>();
     private static final Map<Integer, List<Integer>> stackToId = new HashMap<>();
+    /** Items added from migration rows; an explicit legacy registration replaces these fallbacks. */
+    private static final Map<String, List<ItemStack>> MIGRATED = new HashMap<>();
 
     static {
         VanillaOres.register();
@@ -95,9 +97,16 @@ public class OreDictionary {
         return getOres(name, true);
     }
 
-    public static synchronized NonNullList<ItemStack> getOres(String name, boolean alwaysCreateEntry) {
-        Integer id = alwaysCreateEntry ? Integer.valueOf(getOreID(name)) : nameToId.get(name);
-        return getOres(id);
+    public static NonNullList<ItemStack> getOres(String name, boolean alwaysCreateEntry) {
+        Integer id;
+        synchronized (OreDictionary.class) {
+            id = alwaysCreateEntry ? Integer.valueOf(getOreID(name)) : nameToId.get(name);
+        }
+        if (id == null && !org.kylepitcock.legacyconnector.v1_12_2.bridge.OreDictionaryMigrations1122.hasAliases(name)) return EMPTY_LIST;
+        if (id == null) id = getOreID(name);
+        NonNullList<ItemStack> entries = getOres(id);
+        if (entries.isEmpty()) org.kylepitcock.legacyconnector.v1_12_2.bridge.OreDictionaryMigrations1122.populate(name, entries);
+        return entries;
     }
 
     public static synchronized NonNullList<ItemStack> getOres(Integer id) {
@@ -127,12 +136,33 @@ public class OreDictionary {
         if (ore == null || ore.isEmpty()) return;
         int id = getOreID(name);
         synchronized (OreDictionary.class) {
+            removeMigrated(name, id);
             for (ItemStack have : idToStack.get(id)) if (ItemStack.areItemsEqual(have, ore)) return;
             ItemStack stored = ore.copy();
             indexStack(id, stored);
             idToStack.get(id).add(stored);
         }
         MinecraftForge.EVENT_BUS.post(new OreRegisterEvent(name, ore));
+    }
+
+    /** Adds a synthetic migration fallback and indexes it like a normal OreDict member. */
+    public static synchronized void mcc$indexMigrated(String name, ItemStack stack) {
+        int id = getOreID(name);
+        for (ItemStack have : idToStack.get(id)) if (ItemStack.areItemsEqual(have, stack)) return;
+        ItemStack stored = stack.copy();
+        idToStack.get(id).add(stored);
+        indexStack(id, stored);
+        MIGRATED.computeIfAbsent(name, unused -> new ArrayList<>()).add(stored);
+        MinecraftForge.EVENT_BUS.post(new OreRegisterEvent(name, stored));
+    }
+
+    private static void removeMigrated(String name, int id) {
+        List<ItemStack> migrated = MIGRATED.remove(name);
+        if (migrated == null || id < 0 || id >= idToStack.size()) return;
+        var entries = idToStack.get(id);
+        entries.removeIf(entry -> migrated.stream().anyMatch(old -> old.getItem() == entry.getItem()
+                && old.getMetadata() == entry.getMetadata()));
+        rebakeMap();
     }
 
     public static synchronized Map<String, List<ItemStack>> mcc$registrations() {

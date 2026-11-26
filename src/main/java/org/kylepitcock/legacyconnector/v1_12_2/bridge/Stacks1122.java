@@ -214,6 +214,8 @@ public final class Stacks1122 {
     private static Item legacyOf(net.minecraft.world.item.Item item) {
         if (item instanceof Legacy1122Item i) return i.legacy();
         if (item instanceof Legacy1122BlockItem b) return b.legacy();
+        var migrated = ItemBridge1122.migratedLegacy(item);
+        if (migrated != null) return migrated.item();
         Object[] variant = Vanilla1122.legacyVariant(item);
         return variant != null ? (Item) variant[0] : Vanilla1122.legacyOf(item);
     }
@@ -261,6 +263,9 @@ public final class Stacks1122 {
         } else if (stack.getItem() instanceof Legacy1122BlockItem b) {
             legacy = b.legacy();
             meta = b.meta();
+        } else if (ItemBridge1122.migratedLegacy(stack.getItem()) instanceof OreDictionaryMigrations1122.LegacyRef migrated) {
+            legacy = migrated.item();
+            meta = migrated.metadata();
         } else {
             Object[] variant = Vanilla1122.legacyVariant(stack.getItem());
             legacy = variant != null ? (Item) variant[0] : Vanilla1122.legacyOf(stack.getItem());
