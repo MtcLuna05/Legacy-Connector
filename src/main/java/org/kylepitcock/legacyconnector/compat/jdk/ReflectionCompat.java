@@ -17,6 +17,15 @@ import sun.misc.Unsafe;
  */
 @SuppressWarnings({"deprecation", "removal"})
 public final class ReflectionCompat {
+    /** Lets a shim keep a reflected legacy field in sync with its native backing object. */
+    public interface FieldSync {
+        void mcc$beforeFieldRead(Field field);
+        void mcc$afterFieldWrite(Field field);
+    }
+
+    private static void afterFieldWrite(Field field, Object target) {
+        if (target instanceof FieldSync sync) sync.mcc$afterFieldWrite(field);
+    }
     private static final Unsafe UNSAFE;
     /** Stand-in returned for {@code Field.class.getDeclaredField("modifiers")}. */
     @SuppressWarnings("unused")
@@ -355,6 +364,7 @@ public final class ReflectionCompat {
         } catch (IllegalAccessException e) {
             if (!unsafePut(field, target, value)) throw e;
         }
+        afterFieldWrite(field, target);
     }
 
     public static void set(Field field, Object target, Object value) throws IllegalAccessException {
@@ -369,6 +379,7 @@ public final class ReflectionCompat {
         } catch (IllegalAccessException e) {
             if (!unsafePut(field, target, value)) throw e;
         }
+        afterFieldWrite(field, target);
     }
 
     public static void setBoolean(Field field, Object target, boolean value) throws IllegalAccessException {
@@ -385,6 +396,7 @@ public final class ReflectionCompat {
         } catch (IllegalAccessException e) {
             if (!unsafePut(field, target, value)) throw e;
         }
+        afterFieldWrite(field, target);
     }
 
     public static void setFloat(Field field, Object target, float value) throws IllegalAccessException {
@@ -393,6 +405,7 @@ public final class ReflectionCompat {
         } catch (IllegalAccessException e) {
             if (!unsafePut(field, target, value)) throw e;
         }
+        afterFieldWrite(field, target);
     }
 
     public static void setDouble(Field field, Object target, double value) throws IllegalAccessException {
@@ -468,6 +481,7 @@ public final class ReflectionCompat {
     }
 
     public static Object get(Field field, Object target) throws IllegalAccessException {
+        if (target instanceof FieldSync sync) sync.mcc$beforeFieldRead(field);
         try {
             return field.get(target);
         } catch (IllegalAccessException e) {
