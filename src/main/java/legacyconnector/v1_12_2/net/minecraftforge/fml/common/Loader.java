@@ -18,6 +18,8 @@ public class Loader {
     public static final String MC_VERSION = "1.12.2";
     /** Forge's static game-root field, read reflectively by legacy libraries such as B.A.S.E. */
     public static File minecraftDir = mcc$resolveMinecraftDir(FMLPaths.GAMEDIR.get());
+    /** Forge exposes this private field to mods that inspect the legacy mapping version. */
+    private static String mcpversion = legacyconnector.v1_12_2.net.minecraftforge.common.ForgeVersion.mcpVersion;
     private static final Loader INSTANCE = new Loader();
 
     public static Loader instance() {
@@ -256,7 +258,7 @@ public class Loader {
     }
 
     public String getMCPVersionString() {
-        return "MCP 9.42";
+        return "MCP " + mcpversion;
     }
 
     public boolean hasReachedState(LoaderState state) {
