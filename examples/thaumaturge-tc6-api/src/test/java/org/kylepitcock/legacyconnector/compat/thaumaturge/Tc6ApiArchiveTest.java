@@ -18,7 +18,20 @@ class Tc6ApiArchiveTest {
             "thaumcraft/api/research/ResearchEvent$Research.class",
             // TC6 implementation types linked by add-ons even though the native Thaumcraft mod is replaced.
             "thaumcraft/common/lib/crafting/DustTriggerMultiblock.class",
-            "thaumcraft/common/world/biomes/BiomeHandler.class"
+            "thaumcraft/common/world/biomes/BiomeHandler.class",
+            // Exact runtime types referenced by Thaumcraft Fix's entity and client hooks.
+            "thaumcraft/common/entities/monster/boss/EntityEldritchGolem.class",
+            "thaumcraft/common/entities/monster/EntitySpellBat.class",
+            "thaumcraft/common/golems/client/PartModelClaws.class",
+            "thaumcraft/common/items/ItemTCBase.class",
+            "thaumcraft/common/entities/monster/EntityEldritchCrab.class",
+            "thaumcraft/common/entities/monster/EntityFireBat.class",
+            "thaumcraft/common/entities/monster/EntityWisp.class",
+            "thaumcraft/common/items/casters/ItemFocus.class",
+            "thaumcraft/common/lib/crafting/ContainerFake.class",
+            "thaumcraft/common/world/aura/AuraHandler.class",
+            "thaumcraft/common/world/aura/AuraThread.class",
+            "thaumcraft/common/world/aura/AuraWorld.class"
     );
 
     @Test
