@@ -273,23 +273,28 @@ public class Block extends IForgeRegistryEntry.Impl<Block> {
         return this;
     }
 
+    // Forge stores both values by metadata, independently of virtual getHarvestTool overrides.
+    private final HarvestLevels harvestLevels = new HarvestLevels();
+    private final String[] harvestTool = harvestLevels.tools;
+    private final int[] harvestLevel = harvestLevels.levels;
+    /** Preserved for code that accessed the connector's earlier compatibility field. */
     private final java.util.Map<String, Integer> harvest = new java.util.HashMap<>();
 
     public void setHarvestLevel(String toolClass, int level) {
-        harvest.put(toolClass, level);
+        for (var state : getBlockState().getValidStates()) setHarvestLevel(toolClass, level, state);
     }
 
     public void setHarvestLevel(String toolClass, int level, legacyconnector.v1_12_2.net.minecraft.block.state.IBlockState state) {
         harvest.put(toolClass, level);
+        harvestLevels.set(getMetaFromState(state), toolClass, level);
     }
 
     public String getHarvestTool(legacyconnector.v1_12_2.net.minecraft.block.state.IBlockState state) {
-        return harvest.isEmpty() ? null : harvest.keySet().iterator().next();
+        return harvestLevels.tool(getMetaFromState(state));
     }
 
     public int getHarvestLevel(legacyconnector.v1_12_2.net.minecraft.block.state.IBlockState state) {
-        String tool = getHarvestTool(state);
-        return tool == null ? -1 : harvest.get(tool);
+        return harvestLevels.level(getMetaFromState(state));
     }
 
     public CreativeTabs getCreativeTab() {
