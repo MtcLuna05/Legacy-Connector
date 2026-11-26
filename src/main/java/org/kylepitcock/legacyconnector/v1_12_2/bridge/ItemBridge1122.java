@@ -25,6 +25,8 @@ import org.slf4j.LoggerFactory;
 public final class ItemBridge1122 {
     private static final Logger LOG = LoggerFactory.getLogger("LegacyConnector/Items");
     private static final Map<Item, Map<Integer, net.minecraft.world.item.Item>> VARIANTS = new IdentityHashMap<>();
+    /** Native IDs explicitly selected by the pack's evidence-backed legacy stack migration table. */
+    private static final Map<Item, Map<Integer, net.minecraft.world.item.Item>> MIGRATED = new IdentityHashMap<>();
     private static final Map<Block, Item> BLOCK_ITEMS = new IdentityHashMap<>();
     private static final List<Item> MOD_ITEMS = new ArrayList<>();
 
@@ -60,6 +62,8 @@ public final class ItemBridge1122 {
     /** The modern item of a legacy item and metadata (the base variant when that subtype was never listed). */
     /** Whether this metadata is one of the item's registered subtypes. */
     public static synchronized boolean hasVariant(Item item, int meta) {
+        Map<Integer, net.minecraft.world.item.Item> migrated = MIGRATED.get(item);
+        if (migrated != null && migrated.containsKey(meta)) return true;
         Map<Integer, net.minecraft.world.item.Item> v = VARIANTS.get(item);
         return v != null && v.containsKey(meta);
     }
@@ -67,7 +71,10 @@ public final class ItemBridge1122 {
     /** The modern items of an item, by subtype (metadata). */
     public static synchronized Map<Integer, net.minecraft.world.item.Item> variants(Item item) {
         Map<Integer, net.minecraft.world.item.Item> v = VARIANTS.get(item);
-        return v == null ? Map.of() : new java.util.LinkedHashMap<>(v);
+        Map<Integer, net.minecraft.world.item.Item> out = v == null ? new LinkedHashMap<>() : new LinkedHashMap<>(v);
+        Map<Integer, net.minecraft.world.item.Item> migrated = MIGRATED.get(item);
+        if (migrated != null) out.putAll(migrated);
+        return out;
     }
 
     /**
@@ -76,6 +83,8 @@ public final class ItemBridge1122 {
      */
     public static synchronized java.util.SortedSet<Integer> subtypeMetas(Item item) {
         java.util.SortedSet<Integer> out = new java.util.TreeSet<>();
+        Map<Integer, net.minecraft.world.item.Item> migrated = MIGRATED.get(item);
+        if (migrated != null) out.addAll(migrated.keySet());
         Map<Integer, net.minecraft.world.item.Item> v = VARIANTS.get(item);
         if (v != null) out.addAll(v.keySet());
         for (int meta = 0; meta < 16; meta++) out.add(meta);
@@ -86,7 +95,22 @@ public final class ItemBridge1122 {
     public interface NativeItemWithVariants { net.minecraft.world.item.Item nativeVariant(int meta); }
     public interface NativeBlockWithVariants { Item legacyItem(); }
 
+    /** Bind one concrete legacy item metadata to its uniquely resolved native item. */
+    public static synchronized void bindMigrated(Item item, int meta, net.minecraft.world.item.Item modern) {
+        MIGRATED.computeIfAbsent(item, unused -> new LinkedHashMap<>()).put(meta, modern);
+        Map<Integer, net.minecraft.world.item.Item> variants = VARIANTS.get(item);
+        if (variants != null) variants.put(meta, modern);
+        if (meta == 0 || item.mcc$modern == null) item.mcc$modern = modern;
+    }
+
+    /** The unique old stack identity, or null if several old stacks collapse onto this native item. */
+    public static OreDictionaryMigrations1122.LegacyRef migratedLegacy(net.minecraft.world.item.Item modern) {
+        return OreDictionaryMigrations1122.legacyFor(modern);
+    }
+
     public static synchronized net.minecraft.world.item.Item modern(Item item, int meta) {
+        Map<Integer, net.minecraft.world.item.Item> migrated = MIGRATED.get(item);
+        if (migrated != null && migrated.containsKey(meta)) return migrated.get(meta);
         if (item instanceof NativeItemWithVariants variants) return variants.nativeVariant(meta);
         Map<Integer, net.minecraft.world.item.Item> v = VARIANTS.get(item);
         if (v == null) return item.mcc$vanillaModern == null ? null : Vanilla1122.modernVariant(item, meta);
@@ -95,6 +119,27 @@ public final class ItemBridge1122 {
     }
 
     static synchronized void register(Item item) {
+        Map<Integer, net.minecraft.world.item.Item> migrated = MIGRATED.get(item);
+        if (migrated != null && !migrated.isEmpty()) {
+            ResourceLocation base = BlockBridge1122.modernId(item.getRegistryName());
+            Map<Integer, net.minecraft.world.item.Item> variants = new LinkedHashMap<>();
+            java.util.SortedSet<Integer> allMetas = new java.util.TreeSet<>(metas(item));
+            allMetas.addAll(migrated.keySet());
+            for (int meta : allMetas) {
+                net.minecraft.world.item.Item nativeItem = migrated.get(meta);
+                if (nativeItem == null) {
+                    nativeItem = new Legacy1122Item(item, meta, properties(item));
+                    ResourceLocation id = meta == 0 ? base : ResourceLocation.fromNamespaceAndPath(base.getNamespace(), base.getPath() + "_" + meta);
+                    LegacyRegistrar.register(BuiltInRegistries.ITEM, id, nativeItem);
+                }
+                variants.put(meta, nativeItem);
+            }
+            item.mcc$modern = variants.values().iterator().next();
+            VARIANTS.put(item, variants);
+            MOD_ITEMS.add(item);
+            Dispensers1122.onItemRegistered(item);
+            return;
+        }
         ResourceLocation base = BlockBridge1122.modernId(item.getRegistryName());
         if (item instanceof ItemBlock ib && ib.getBlock() != null && BlockBridge1122.modern(ib.getBlock()) != null) {
             var block = BlockBridge1122.modern(ib.getBlock());
