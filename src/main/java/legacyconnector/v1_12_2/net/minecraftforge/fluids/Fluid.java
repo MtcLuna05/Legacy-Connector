@@ -74,11 +74,21 @@ public class Fluid {
         if (key != null && language.has(key)) return language.getOrDefault(key);
         try {
             var modern = org.kylepitcock.legacyconnector.v1_12_2.bridge.FluidBridge1122.modernOf(this);
-            if (modern != null && modern != net.minecraft.world.level.material.Fluids.EMPTY) return modern.getFluidType().getDescription().getString();
+            if (modern != null && modern != net.minecraft.world.level.material.Fluids.EMPTY) {
+                String name = mcc$modernName(modern.getFluidType());
+                if (name != null) return name;
+            }
         } catch (RuntimeException | LinkageError e) {
             // no modern fluid: the key
         }
         return key;
+    }
+
+    static String mcc$modernName(net.neoforged.neoforge.fluids.FluidType type) {
+        // Connector-generated types ask this same legacy fluid for their description. Asking
+        // one of them for a fallback here would recurse until the stack overflows.
+        if (org.kylepitcock.legacyconnector.v1_12_2.bridge.FluidBridge1122.isLegacyFluidType(type)) return null;
+        return type.getDescription().getString();
     }
 
     public Fluid setBlock(Block block) {

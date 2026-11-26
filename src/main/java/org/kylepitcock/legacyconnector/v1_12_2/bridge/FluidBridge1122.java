@@ -323,6 +323,11 @@ public final class FluidBridge1122 {
         return legacy == null ? null : MODERN.get(legacy.getName());
     }
 
+    /** Generated types derive their descriptions from the legacy fluid, so they cannot be its fallback. */
+    public static boolean isLegacyFluidType(FluidType type) {
+        return type instanceof LegacyFluidType;
+    }
+
     // ------------------------------------------------------------------ buckets
 
     /** A mod's own filled bucket of the fluid ({@code new ItemBucket(fluidBlock)}), or null. Cached once the fluids are registered. */
