@@ -81,6 +81,7 @@ public final class LegacyConnector {
     static {
         // Mod dimensions (see org.kylepitcock.legacyconnector.v1_7_10.dimension): ids "legacyconnector:legacy".
         CHUNK_GENERATORS.register("legacy", () -> org.kylepitcock.legacyconnector.v1_7_10.dimension.LegacyChunkGenerator.CODEC);
+        CHUNK_GENERATORS.register("legacy_end", () -> org.kylepitcock.legacyconnector.v1_7_10.dimension.LegacyEndChunkGenerator.CODEC);
         CHUNK_GENERATORS.register("legacy_1122", () -> org.kylepitcock.legacyconnector.v1_12_2.dimension.LegacyChunkGenerator1122.CODEC);
         CHUNK_GENERATORS.register("legacy_b173", () -> org.kylepitcock.legacyconnector.vb1_7_3.dimension.ChunkGeneratorB173.CODEC);
         BIOME_SOURCES.register("legacy", () -> org.kylepitcock.legacyconnector.v1_7_10.dimension.LegacyBiomeSource.CODEC);
@@ -197,6 +198,7 @@ public final class LegacyConnector {
         modBus.addListener(org.kylepitcock.legacyconnector.core.pack.GameResourcesFolderPack::onAddPackFinders);
         modBus.addListener(org.kylepitcock.legacyconnector.v1_7_10.LegacyModPacks::onAddPackFinders);
         modBus.addListener(LegacyNetwork::onRegisterPayloads);
+        org.kylepitcock.legacyconnector.core.network.LightRecheck.install();
         org.kylepitcock.legacyconnector.vb1_7_3.PlayerMotionB173.init();
         org.kylepitcock.legacyconnector.vb1_7_3.BetaRidingB173.init();
         org.kylepitcock.legacyconnector.vb1_7_3.AudioB173.init();
@@ -220,6 +222,10 @@ public final class LegacyConnector {
         GeneratedPack.addContributor((type,out)->{if(type==net.minecraft.server.packs.PackType.SERVER_DATA){org.kylepitcock.legacyconnector.vb1_7_3.SpawnRulesB173.contribute(out);org.kylepitcock.legacyconnector.vb1_7_3.AdvancementsB173.contribute(out);org.kylepitcock.legacyconnector.vb1_7_3.RecordsB173.contribute(out);org.kylepitcock.legacyconnector.vb1_7_3.DimensionsB173.contribute(out);}});
         GeneratedPack.addRecipeContributor((type, out) -> {
             if (type == net.minecraft.server.packs.PackType.SERVER_DATA) org.kylepitcock.legacyconnector.v1_7_10.bridge.RecipeBridge.generate(out);
+        });
+        // not in the bottom recipe pack: these override vanilla recipes
+        GeneratedPack.addContributor((type, out) -> {
+            if (type == net.minecraft.server.packs.PackType.SERVER_DATA) org.kylepitcock.legacyconnector.v1_6_4.bridge.VanillaReplacements.generate(out);
         });
         GeneratedPack.addRecipeContributor(org.kylepitcock.legacyconnector.v1_7_10.bridge.Achievements1710::contribute);
         org.kylepitcock.legacyconnector.v1_7_10.bridge.Achievements1710.register();

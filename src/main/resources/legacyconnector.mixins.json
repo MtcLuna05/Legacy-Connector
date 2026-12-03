@@ -118,7 +118,8 @@
     "perf.EntitySlotMixin",
     "perf.ItemSlotMixin",
     "perf.LevelChunkStaticTickerMixin",
-    "BowItemLegacyLooseMixin"
+    "BowItemLegacyLooseMixin",
+    "CollisionContextOfNullMixin"
   ],
   "client": [
     "InventoryScreenLegacyLayoutMixin",
@@ -128,6 +129,7 @@
     "Am2PlayerModelMixin",
     "ClientLevelSkyColorMixin",
     "ClientLevelHorizonB173Mixin",
+    "ModelDataManagerAccess",
     "MinecraftAttackMixin",
     "GameRendererPickHookMixin",
     "ArmorLayerHiddenHookMixin",
@@ -138,6 +140,7 @@
     "ScreenEffectOverlayHookMixin",
     "LivingRenderPoseHookMixin1710",
     "GameRendererLegacyFrameMixin1710",
+    "ItemRendererPerspectiveDrawMixin1122",
     "CameraLegacyOverrideMixin1710",
     "ViewEntityRangeMixin1710",
     "ScreenEffectLegacyEyeMixin1710",

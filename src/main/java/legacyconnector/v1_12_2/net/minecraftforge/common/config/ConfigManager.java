@@ -103,7 +103,16 @@ public final class ConfigManager {
             Config c = cls.getAnnotation(Config.class);
             String name = c.name().isEmpty() ? modid : c.name();
             Configuration cfg = CONFIGS.get(new File(configDir, name + ".cfg").getAbsolutePath());
-            if (cfg != null && cfg.hasCategory(c.category())) out.add(cfg.getCategory(c.category()));
+            if (cfg == null) continue;
+            if (c.category().isEmpty()) {
+                for (String categoryName : cfg.getCategoryNames()) {
+                    ConfigCategory category = cfg.getCategory(categoryName);
+                    if (!category.isChild() && !out.contains(category)) out.add(category);
+                }
+            } else if (cfg.hasCategory(c.category())) {
+                ConfigCategory category = cfg.getCategory(c.category());
+                if (!out.contains(category)) out.add(category);
+            }
         }
         return out;
     }

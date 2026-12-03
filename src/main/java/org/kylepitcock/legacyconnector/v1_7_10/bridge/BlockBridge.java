@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.Map;
 import legacyconnector.v1_7_10.net.minecraft.block.Block;
 import legacyconnector.v1_7_10.net.minecraft.block.material.Material;
@@ -261,6 +262,20 @@ public final class BlockBridge {
 
     // ------------------------------------------------------------------ mod registration
 
+    private static final java.util.Set<String> DERIVED_NAMES = new java.util.HashSet<>();
+
+    /**
+     * The registry name of a block a 1.4.7/1.5.2 mod registered without one: its unlocalized name, which the numeric-id versions never needed to be unique
+     * (ExtrabiomesXL's four quarter logs are four blocks all named extrabiomes.log.quarter; the duplicates were dropped, so 2x2 trees were built of one block's
+     * bark corner on every side, #357). A later block with a taken name gets its id appended.
+     */
+    public static synchronized String uniqueDerivedName(Block block, String name) {
+        LegacyModContainer1710 owner = LegacyModContainer1710.active();
+        if (DERIVED_NAMES.add((owner == null ? "" : owner.getModId()) + ":" + name)) return name;
+        int legacyId = legacyconnector.v1_6_4.net.minecraft.util.Ids.blockId(block);
+        return name + "." + (legacyId >= 0 ? legacyId : nextId);
+    }
+
     public static synchronized void register(Block block, Class<? extends ItemBlock> itemClass, String name, String modId, Object[] itemArgs) {
         if (NAMES.containsKey(block)) {
             LOG.warn("Legacy block {} registered twice (as {})", block, name);
@@ -296,6 +311,7 @@ public final class BlockBridge {
         MOD_BLOCKS.add(block);
         VanillaEquivalents.consider(block, legacyName);
         registerDeepVariant(block, adapter, id);
+        if (GENERATOR_MODS.contains(namespace)) considerHiddenOre(block, namespace);
 
         if (itemClass != null) {
             ItemBlock item = instantiateItemBlock(itemClass, block, itemArgs);
@@ -380,8 +396,9 @@ public final class BlockBridge {
     }
 
     private static boolean registerImplicitOne(Block block, int id) {
-        if (block.getClass().getName().startsWith("legacyconnector.")) return false;
-        org.kylepitcock.legacyconnector.core.LegacyModRecord owner = ownerOf(block.getClass());
+        // an instance of a shim class itself (new Block(id, material)): owned by the mod whose phase constructed it, if any
+        org.kylepitcock.legacyconnector.core.LegacyModRecord owner = block.getClass().getName().startsWith("legacyconnector.")
+                ? legacyconnector.v1_6_4.net.minecraft.util.Ids.constructedBy(block) : ownerOf(block.getClass());
         if (owner == null) return false;
         String name = block.getUnlocalizedName();
         name = name != null && !name.isEmpty() && !name.equals("tile.null") ? name.replaceFirst("^tile\\.", "") : "block" + id;
@@ -484,6 +501,83 @@ public final class BlockBridge {
         ResourceLocation id = BuiltInRegistries.BLOCK.getKey(adapter);
         if (id == null || BuiltInRegistries.BLOCK.containsKey(ResourceLocation.fromNamespaceAndPath(id.getNamespace(), id.getPath() + "_deepslate"))) return;
         registerDeepVariantUnchecked(ore, adapter, id);
+    }
+
+    /**
+     * A full rock (or iron) block registered under an {@code ore...} ore dictionary name: it gets its deepslate twin (the name need not say
+     * "ore"). The ore can be one metadata value of a block that also holds machines, so the block may be a {@code BlockContainer} with a
+     * renderer of its own as long as the registered value is a full opaque cube without a tile entity (Applied Energistics' Certus ore, #359).
+     */
+    public static synchronized void oreRegisteredInOreDict(ItemBlock item, int damage) {
+        Block block = item.mcc$block();
+        if (block == null || !(block.mcc$modern instanceof LegacyBlockAdapter adapter) || adapter.deepVariant() != null || adapter.isDeepVariant()) return;
+        if (!org.kylepitcock.legacyconnector.core.LegacyLifecycle.isRegistrationOpen()) return;
+        ResourceLocation id = BuiltInRegistries.BLOCK.getKey(adapter);
+        if (id == null || BuiltInRegistries.BLOCK.containsKey(ResourceLocation.fromNamespaceAndPath(id.getNamespace(), id.getPath() + "_deepslate"))) return;
+        try {
+            int meta = damage == legacyconnector.v1_7_10.net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE ? 0 : item.getMetadata(damage) & 15;
+            if (block.getMaterial() != Material.rock && block.getMaterial() != Material.iron) return;
+            if (block.hasTileEntity(meta)) return;
+            if (block.getRenderType() != 0 && !(block.isOpaqueCube() && block.renderAsNormalBlock())) return;
+        } catch (RuntimeException | LinkageError e) {
+            return;
+        }
+        registerDeepVariantUnchecked(block, adapter, id);
+    }
+
+    private static final List<Supplier<Block>[]> PENDING_ORES = new ArrayList<>();
+
+    /** An id-era {@code new WorldGenMinable(id, ...)} whose ore block is not constructed yet: retried by {@link #flushPendingOreTwins}. */
+    @SuppressWarnings("unchecked")
+    public static synchronized void oreGeneratedInStoneLater(Supplier<Block> ore, Supplier<Block> target) {
+        PENDING_ORES.add(new Supplier[] {ore, target});
+    }
+
+    /** After postInit (registration still open): the ores of generators that were built before their block existed get their twin. */
+    public static synchronized void flushPendingOreTwins() {
+        List<Supplier<Block>[]> todo = new ArrayList<>(PENDING_ORES);
+        PENDING_ORES.clear();
+        for (Supplier<Block>[] pair : todo) {
+            try {
+                oreGeneratedInStone(pair[0].get(), pair[1].get());
+            } catch (RuntimeException | LinkageError e) {
+                // no twin for it
+            }
+        }
+    }
+
+    /**
+     * A mod that registers a world generator and has full, ore-hard rock blocks that no name marks as ore (Forestry's one "resources" block with
+     * apatite/copper/tin metas, generated by the mod's own vein generator that only builds when the first chunk generates, after the registries
+     * closed): its rock blocks get a deepslate twin. A twin is inert where the block is never generated into deepslate. Called for every
+     * registered generator while the registries are open.
+     */
+    public static synchronized void generatorRegistered() {
+        LegacyModContainer1710 owner = LegacyModContainer1710.active();
+        if (owner == null) return;
+        String ns = owner.record().modernId;
+        GENERATOR_MODS.add(ns);
+        if (!org.kylepitcock.legacyconnector.core.LegacyLifecycle.isRegistrationOpen()) return;
+        for (Block block : new ArrayList<>(MOD_BLOCKS)) considerHiddenOre(block, ns);
+    }
+
+    /** Namespaces of the mods that registered a world generator. */
+    private static final java.util.Set<String> GENERATOR_MODS = new java.util.HashSet<>();
+
+    private static void considerHiddenOre(Block block, String ns) {
+        if (!(block.mcc$modern instanceof LegacyBlockAdapter adapter) || adapter.deepVariant() != null || adapter.isDeepVariant()
+                || adapter instanceof org.kylepitcock.legacyconnector.v1_7_10.adapter.LegacyEntityBlockAdapter) return;
+        ResourceLocation id = BuiltInRegistries.BLOCK.getKey(adapter);
+        if (id == null || !id.getNamespace().equals(ns)) return;
+        try {
+            if (block.hasTileEntity() || block.getMaterial() != Material.rock || block.getRenderType() != 0) return;
+            float hardness = block.getHardness(0);
+            if (hardness < 2.0F || hardness > 5.0F) return;
+        } catch (RuntimeException | LinkageError e) {
+            return;
+        }
+        if (BuiltInRegistries.BLOCK.containsKey(ResourceLocation.fromNamespaceAndPath(id.getNamespace(), id.getPath() + "_deepslate"))) return;
+        registerDeepVariantUnchecked(block, adapter, id);
     }
 
     private static final List<Block> DEEP_VARIANTS = new ArrayList<>();

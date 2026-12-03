@@ -76,6 +76,9 @@ modern feature:
   `GameRegistry.generateWorld`, so generation does not depend on the other generators), the generator's mod lock, and a view
   of the generation region; a failure is logged (throttled) and the chunk goes on. The deep-layer pass of 1.7.10 generators
   (below y=0) is a placed feature of its own, see the next section.
+- Blocks a generator writes past the region (the chunk and its eight neighbours; legacy Minecraft generated any chunk a
+  generator touched) are kept and placed when that chunk is loaded (`DeferredGenWrites`), in every dimension and both versions,
+  so a template wider than three chunks (a 1.12.2 city) is placed whole. The shifted deep-layer pass defers nothing.
 - To remove one generator, use a `neoforge:remove_features` biome modifier with its id (or the tag for all) in step
   `top_layer_modification`; to change it, override its configured or placed feature (e.g. add placement modifiers, or point
   it at `minecraft:no_op`). A generator whose placed feature exists in the world is never run by the catch-all, even when a
@@ -89,7 +92,8 @@ modern feature:
 ores runs the normal pass (as the mod expects, legacy y = modern y) and ONE extra full-height pass with legacy y=0 at the world
 bottom (-64), the same run with the same random seed moved down by the difference of the world bottoms. The extra pass keeps only
 the ore writes (natural overworld stone, deepslate counted as stone, replaced by another block); the normal pass refuses exactly
-those writes and keeps everything else (surface plants, trees, structures, lakes), so every ore comes from the shifted pass, whole
+those writes and keeps everything else (surface plants, trees, structures, lakes); a write that replaces bedrock with a solid block (a
+bedrock ore, HBM's ore with its depth rock cap, #380) is an ore write of the deep pass in both modes, so it lands on the real floor; every ore comes from the shifted pass, whole
 veins are never cut at y=0 (nothing is chosen per cell), a generator keyed to bedrock-relative heights fills the real bottom, and the
 ore count per chunk is the mod's own. The cost: ore heights are the mod's numbers + (-64), so an ore meant for y 0-63 lands in
 -64..-1 and ore meant above 64 sits 64 lower; surface-relative ores follow the same shift (use `deepLayer.splitMods` for a mod
@@ -130,7 +134,8 @@ biome features) keep running their deep pass from the legacy decorator.
 
 Outside world generation, code that hard-codes the old range is rewritten by the loader to ask the world for its real one:
 `y < 0` / `y >= 256` checks on the y parameter of a method taking `(World, x, y, z)` (`BuildHeightRewriter`, RotaryCraft's
-placement bounds), and a tile entity's clamp of a height it picked around itself to the bedrock floor, `if (y < K) y = K`
+placement bounds; also `y > 0.0` on the `double y` of a `(double x, double y, double z, ...)` method of a class holding one world
+field, IC2's explosion rays, which stopped at once below y=0, #324), and a tile entity's clamp of a height it picked around itself to the bedrock floor, `if (y < K) y = K`
 with K 0..8 on a local computed from `yCoord` (`WorldFloorClampRewriter`, Thaumcraft's Arcane Lamp), which then counts K from
 the world's bottom, and a `Math.abs` that is the last operation of the y argument of `Entity.setPosition` (or of a store into `posY`) is dropped
 (`EntityHeightAbsRewriter`: Traincraft's slope code did `setPosition(x, Math.abs(y), z)`, which threw a train below y=0 into the sky, #105).

@@ -99,6 +99,7 @@ public final class Mc1201Migration {
         Counts c = new Counts();
         renameWidgetNarrationOverride(node, h, c);
         renameOverrides(node, h, t, c);
+        migratePoseEyeHeight(node, h, c);
         swapMobBucketSuper(node);
         swapPathPackSuper(node);
         swapItemPredicateSuper(node, c);
@@ -420,17 +421,81 @@ public final class Mc1201Migration {
         }
     }
 
-    /**
-     * A mod method that overrides a method which is final in 1.21.1 ({@code LivingEntity.getDimensions(Pose)}, the point to override moved to
-     * {@code getDefaultDimensions}) is renamed to the new override point, with its {@code super} and own-class calls; with no replacement it is disabled.
-     */
+    private static final String ENTITY = "net/minecraft/world/entity/Entity";
+    private static final String LIVING_ENTITY = "net/minecraft/world/entity/LivingEntity";
+    private static final String POSE_ARG = "(Lnet/minecraft/world/entity/Pose;)";
+    private static final String ENTITY_DIMENSIONS = "net/minecraft/world/entity/EntityDimensions";
+    private static final String LEGACY_POSE_EYE_HEIGHT = "mcc$legacyPoseEyeHeight";
+
+    /** The pose getter is final on the host and reads eye height from the dimensions override. */
+    private static void migratePoseEyeHeight(ClassNode node, Mc1201Hierarchy h, Counts c) {
+        if (!h.isSubclassOf(node.name, ENTITY)) return;
+        String eyeDesc = POSE_ARG + "F";
+        String dimensionsDesc = POSE_ARG + "L" + ENTITY_DIMENSIONS + ";";
+        String dimensionsName = h.isSubclassOf(node.name, LIVING_ENTITY) ? "getDefaultDimensions" : "getDimensions";
+        MethodNode eyeHeight = declared(node, "getEyeHeight", eyeDesc);
+        if (eyeHeight != null && (eyeHeight.access & Opcodes.ACC_STATIC) == 0) {
+            eyeHeight.name = LEGACY_POSE_EYE_HEIGHT;
+        } else {
+            eyeHeight = null;
+        }
+        // A legacy super call must bypass this class's dimensions override to avoid recursion.
+        for (MethodNode method : node.methods) {
+            for (AbstractInsnNode insn : method.instructions.toArray()) {
+                if (!(insn instanceof MethodInsnNode call) || call.getOpcode() != Opcodes.INVOKESPECIAL
+                        || !call.name.equals("getEyeHeight") || !call.desc.equals(eyeDesc)
+                        || !h.isSubclassOf(call.owner, ENTITY)) continue;
+                if (h.declaredIn(call.owner, LEGACY_POSE_EYE_HEIGHT, eyeDesc) == Origin.MOD
+                        || h.declaredIn(call.owner, call.name, eyeDesc) == Origin.MOD) {
+                    call.name = LEGACY_POSE_EYE_HEIGHT;
+                } else {
+                    call.name = dimensionsName;
+                    call.desc = dimensionsDesc;
+                    method.instructions.insert(call, new MethodInsnNode(Opcodes.INVOKEVIRTUAL,
+                            ENTITY_DIMENSIONS, "eyeHeight", "()F", false));
+                }
+            }
+        }
+        if (eyeHeight == null || (eyeHeight.access & Opcodes.ACC_ABSTRACT) != 0) return;
+        MethodNode dimensions = declared(node, dimensionsName, dimensionsDesc);
+        if (dimensions == null) {
+            dimensions = new MethodNode(Opcodes.ACC_SYNTHETIC | (dimensionsName.equals("getDimensions")
+                    ? Opcodes.ACC_PUBLIC : Opcodes.ACC_PROTECTED), dimensionsName, dimensionsDesc, null, null);
+            dimensions.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            dimensions.instructions.add(new VarInsnNode(Opcodes.ALOAD, 1));
+            dimensions.instructions.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, node.superName, dimensionsName, dimensionsDesc, false));
+            dimensions.instructions.add(new InsnNode(Opcodes.ARETURN));
+            dimensions.maxLocals = 2;
+            node.methods.add(dimensions);
+        }
+        for (AbstractInsnNode insn : dimensions.instructions.toArray()) {
+            if (insn.getOpcode() != Opcodes.ARETURN) continue;
+            InsnList adapt = new InsnList();
+            adapt.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            adapt.add(new VarInsnNode(Opcodes.ALOAD, 1));
+            adapt.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, node.name, LEGACY_POSE_EYE_HEIGHT, eyeDesc, false));
+            adapt.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, ENTITY_DIMENSIONS, "withEyeHeight", "(F)L" + ENTITY_DIMENSIONS + ";", false));
+            dimensions.instructions.insertBefore(insn, adapt);
+        }
+        dimensions.maxStack = Math.max(3, dimensions.maxStack + 2);
+        c.bridges++;
+    }
+
+    /** Renames a legacy override of a now-final method, including its super and own-class calls, or disables it if no replacement exists. */
     private static void renameOverrides(ClassNode node, Mc1201Hierarchy h, Mc1201Tables t, Counts c) {
         for (String[] row : t.overrides) {
             MethodNode decl = declared(node, row[1], row[2]);
             if (decl == null || (decl.access & Opcodes.ACC_STATIC) != 0 || !h.isSubclassOf(node.name, row[0])) continue;
             boolean disable = row[3].equals("-");
             String newName = disable ? "mcc$disabled$" + row[1] : row[3];
-            if (declared(node, newName, row[2]) != null) continue;
+            MethodNode hook = declared(node, newName, row[2]);
+            if (hook != null) {
+                if (row[0].equals(ABSTRACT_WIDGET) && row[1].equals("render")) {
+                    migrateWidgetRenderPair(node, h, decl, hook);
+                    c.bridges++;
+                }
+                continue;
+            }
             decl.name = newName;
             c.bridges++;
             if (disable) continue;
@@ -442,6 +507,30 @@ public final class Mc1201Migration {
                                     : call.getOpcode() == Opcodes.INVOKEVIRTUAL && call.owner.equals(node.name))) {
                         call.name = newName;
                     }
+                }
+            }
+        }
+    }
+
+    private static void migrateWidgetRenderPair(ClassNode node, Mc1201Hierarchy h, MethodNode render, MethodNode hook) {
+        String originalRender = render.name;
+        String originalHook = hook.name;
+        String draw = "mcc$legacy$renderWidget";
+        while (declared(node, draw, hook.desc) != null) draw += "$";
+        render.name = originalHook;
+        hook.name = draw;
+        for (MethodNode method : node.methods) {
+            if (method.instructions == null) continue;
+            for (AbstractInsnNode in : method.instructions) {
+                if (!(in instanceof MethodInsnNode call) || !call.desc.equals(render.desc)) continue;
+                if (call.getOpcode() == Opcodes.INVOKESPECIAL && call.name.equals(originalRender)
+                        && !call.owner.equals(node.name) && h.isSubclassOf(call.owner, ABSTRACT_WIDGET)) {
+                    // Vanilla render now wraps this hook. Calling it here would enter the same hook again.
+                    call.setOpcode(Opcodes.INVOKEVIRTUAL);
+                    call.owner = node.name;
+                    call.name = draw;
+                } else if (call.owner.equals(node.name) && call.name.equals(originalHook)) {
+                    call.name = draw;
                 }
             }
         }
@@ -523,13 +612,14 @@ public final class Mc1201Migration {
                     }
                 } else if (call.owner.startsWith("[")) {
                     // array clone and friends
-                } else if (redirect(m, call, h, t)) {
+                } else if (redirectMarked(m, call, h, t, c.current)) {
                     c.calls++;
                 } else if (addProvider(m, call, h, t)) {
                     c.providerCalls++;
                 }
             } else if (in instanceof org.objectweb.asm.tree.InvokeDynamicInsnNode d) {
                 if (codecLambda(m, d)) c.calls++;   // the stack grew: counted so the class gets its frames and limits computed again
+                if (holderSetFactoryLambda(m, d)) c.calls++;
                 registryBufferLambda(d);
                 if (adaptLambda(d, t, c)) c.calls++;
                 redirectHandles(d, h, t, c);
@@ -541,6 +631,15 @@ public final class Mc1201Migration {
                 m.instructions.insertBefore(f, new org.objectweb.asm.tree.InsnNode(Opcodes.POP));
                 m.instructions.set(f, new MethodInsnNode(Opcodes.INVOKESTATIC, "legacyconnector/v1_20_1/net/minecraftforge/client/gui/overlay/ForgeGui", "mcc$instance",
                         "()Llegacyconnector/v1_20_1/net/minecraftforge/client/gui/overlay/ForgeGui;", false));
+                c.fields++;
+            } else if (in instanceof FieldInsnNode f && f.getOpcode() == Opcodes.GETFIELD
+                    && f.name.equals("entityData") && f.desc.equals("Lnet/minecraft/network/syncher/SynchedEntityData;")
+                    && h.inheritsEntityData(f.owner, f.name, f.desc)) {
+                // Keep the protected field access and substitute a view only while its owner is initializing.
+                m.instructions.insertBefore(f, new InsnNode(Opcodes.DUP));
+                m.instructions.insert(f, new MethodInsnNode(Opcodes.INVOKESTATIC, CONTEXT, "entityData",
+                        "(Lnet/minecraft/world/entity/Entity;" + f.desc + ")" + f.desc, false));
+                m.maxStack++;
                 c.fields++;
             } else if (in instanceof FieldInsnNode f && (f.getOpcode() == Opcodes.GETFIELD || f.getOpcode() == Opcodes.PUTFIELD)) {
                 // an instance field Minecraft dropped: mc-calls.tsv rows named $get$field / $set$field (descriptors "()T" / "(T)V") with a helper taking the receiver
@@ -661,6 +760,19 @@ public final class Mc1201Migration {
      * {@code (id, inv, buf) -> ...} for {@code IContainerFactory}: the lambda method keeps taking the {@code FriendlyByteBuf} (a supertype), but the
      * metafactory's own method types must name the {@code RegistryFriendlyByteBuf} of the interface.
      */
+    private static boolean holderSetFactoryLambda(MethodNode method, org.objectweb.asm.tree.InvokeDynamicInsnNode indy) {
+        String target = "Lnet/neoforged/neoforge/registries/holdersets/HolderSetType;";
+        String compat = Mc1201Tables.HELPER_PACKAGE + "HolderSetTypeCompat";
+        String factory = "L" + compat + "$Factory;";
+        Type legacySam = Type.getMethodType("(Lnet/minecraft/resources/ResourceKey;Lcom/mojang/serialization/Codec;Z)Lcom/mojang/serialization/Codec;");
+        if (!indy.desc.endsWith(")" + target) || !indy.name.equals("makeCodec")
+                || !indy.bsm.getOwner().equals("java/lang/invoke/LambdaMetafactory")
+                || indy.bsmArgs.length < 3 || !legacySam.equals(indy.bsmArgs[0])) return false;
+        indy.desc = indy.desc.substring(0, indy.desc.length() - target.length()) + factory;
+        method.instructions.insert(indy, new MethodInsnNode(Opcodes.INVOKESTATIC, compat, "adapt", "(" + factory + ")" + target, false));
+        return true;
+    }
+
     private static void registryBufferLambda(org.objectweb.asm.tree.InvokeDynamicInsnNode d) {
         if (!d.bsm.getOwner().equals("java/lang/invoke/LambdaMetafactory") || d.bsmArgs.length < 3) return;
         if (!REGISTRY_BUFFER_INTERFACES.contains(Type.getReturnType(d.desc).getInternalName())) return;
@@ -766,6 +878,29 @@ public final class Mc1201Migration {
         m.maxLocals = slot;
         c.trampolines.add(m);
         return new org.objectweb.asm.Handle(Opcodes.H_INVOKESTATIC, node.name, name, desc.toString(), (node.access & Opcodes.ACC_INTERFACE) != 0);
+    }
+
+    private static final String SUPER_CALLS = Mc1201Tables.HELPER_PACKAGE + "SuperCalls";
+
+    /** {@link #redirect}, with a super call of a bridged method marked around the helper call (see {@code SuperCalls}). */
+    private static boolean redirectMarked(MethodNode m, MethodInsnNode call, Mc1201Hierarchy h, Mc1201Tables t, ClassNode caller) {
+        boolean mark = caller != null && call.getOpcode() == Opcodes.INVOKESPECIAL && !call.itf && (m.access & Opcodes.ACC_STATIC) == 0
+                && t.superCallNeedsMark(call.name, call.desc) && h.declaredIn(call.owner, call.name, call.desc) != Origin.MOD;
+        String key = call.name + call.desc;
+        AbstractInsnNode before = call.getPrevious();
+        if (!redirect(m, call, h, t)) return false;
+        if (!mark) return true;
+        AbstractInsnNode now = before == null ? m.instructions.getFirst() : before.getNext();
+        if (!(now instanceof MethodInsnNode helper) || helper.getOpcode() != Opcodes.INVOKESTATIC) return true;
+        InsnList enter = new InsnList();
+        enter.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        enter.add(new org.objectweb.asm.tree.LdcInsnNode(key));
+        enter.add(new org.objectweb.asm.tree.LdcInsnNode(caller.name));
+        enter.add(new MethodInsnNode(Opcodes.INVOKESTATIC, SUPER_CALLS, "enter", "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)V", false));
+        m.instructions.insertBefore(helper, enter);
+        m.instructions.insert(helper, new MethodInsnNode(Opcodes.INVOKESTATIC, SUPER_CALLS, "exit", "()V", false));
+        m.maxStack += 3;
+        return true;
     }
 
     /** The first rule found at the receiver type or one of its Minecraft ancestors, if no mod class declares the method. */
@@ -1015,9 +1150,33 @@ public final class Mc1201Migration {
             boolean callSuper = h.declaredIn(node.superName, b.newName(), b.newDesc()) == Origin.MOD;
             MethodNode bridge = bridge(node, old, b, callSuper);
             if (bridge == null) continue;
+            if (t.superCallNeedsMark(b.oldName(), b.oldDesc()) && !node.superName.equals("java/lang/Object")) forwardMarkedSuper(node, bridge, b);
             node.methods.add(bridge);
             c.bridges++;
         }
+    }
+
+    /** A marked super call passing through this bridge goes on to the superclass instead of back into the old method. */
+    private static void forwardMarkedSuper(ClassNode node, MethodNode bridge, Bridge b) {
+        InsnList il = new InsnList();
+        org.objectweb.asm.tree.LabelNode run = new org.objectweb.asm.tree.LabelNode();
+        il.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        il.add(new org.objectweb.asm.tree.LdcInsnNode(b.oldName() + b.oldDesc()));
+        il.add(new org.objectweb.asm.tree.LdcInsnNode(node.name));
+        il.add(new MethodInsnNode(Opcodes.INVOKESTATIC, SUPER_CALLS, "forward", "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)Z", false));
+        il.add(new org.objectweb.asm.tree.JumpInsnNode(Opcodes.IFEQ, run));
+        il.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        int slot = 1;
+        for (Type a : Type.getArgumentTypes(b.newDesc())) {
+            il.add(new VarInsnNode(a.getOpcode(Opcodes.ILOAD), slot));
+            slot += a.getSize();
+        }
+        il.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, node.superName, b.newName(), b.newDesc(), false));
+        il.add(new InsnNode(Type.getReturnType(b.newDesc()).getOpcode(Opcodes.IRETURN)));
+        il.add(run);
+        il.add(new org.objectweb.asm.tree.FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+        bridge.instructions.insert(il);
+        bridge.maxStack = Math.max(bridge.maxStack, Math.max(3, slot));
     }
 
     private static boolean isMobFinalizeSpawnBridge(Bridge bridge) {

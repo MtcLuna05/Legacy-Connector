@@ -88,6 +88,11 @@ public class LegacyItemAdapter extends net.minecraft.world.item.Item implements 
     }
 
     @Override
+    public float getAttackDamageBonus(Entity target, float damage, net.minecraft.world.damagesource.DamageSource source) {
+        return Math.max(-damage, ItemCallbacks.attackDamageBonus(legacy, target, source)) + super.getAttackDamageBonus(target, damage, source);
+    }
+
+    @Override
     public boolean mineBlock(ItemStack stack, Level level, BlockState state, BlockPos pos, LivingEntity miner) {
         return ItemCallbacks.mineBlock(legacy, stack, level, state, pos, miner);
     }
@@ -100,6 +105,12 @@ public class LegacyItemAdapter extends net.minecraft.world.item.Item implements 
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
         ItemCallbacks.tooltip(legacy, stack, tooltip, flag);
+    }
+
+    /** 1.7.10 re-equipped the held item only for another item or damage value; a stack whose NBT changes while held (a charged sword) stays up. */
+    @Override
+    public boolean shouldCauseReequipAnimation(ItemStack oldStack, ItemStack newStack, boolean slotChanged) {
+        return ItemCallbacks.reequip(oldStack, newStack, slotChanged);
     }
 
     @Override

@@ -201,8 +201,49 @@ public final class RecipeBridge {
                     return;
                 }
             }
+            if (addDescribedGrid(recipe)) return;
             RECIPES.add(new Custom(owner(), recipe, CUSTOM.size()));
             CUSTOM.add(recipe);
+        }
+    }
+
+    /**
+     * A recipe class of a mod's own that describes its grid ({@code getWidth()}, {@code getHeight()}, {@code getIngredients()}: Forestry's
+     * IDescriptiveRecipe, used for its farm blocks, machines and backpacks) is generated as a shaped recipe of that grid whose matching and
+     * result stay the legacy object's, so recipe viewers show it; as an opaque custom recipe it crafted but JEI listed no recipe for its output.
+     */
+    private static boolean addDescribedGrid(IRecipe recipe) {
+        try {
+            Class<?> c = recipe.getClass();
+            java.lang.reflect.Method w = c.getMethod("getWidth"), h = c.getMethod("getHeight"), g = c.getMethod("getIngredients");
+            if (w.getReturnType() != int.class || h.getReturnType() != int.class || g.getReturnType() != Object[].class) return false;
+            int width = (Integer) w.invoke(recipe), height = (Integer) h.invoke(recipe);
+            Object[] cells = (Object[]) g.invoke(recipe);
+            ItemStack output = recipe.getRecipeOutput();
+            if (output == null || cells == null || width < 1 || height < 1 || width > 3 || height > 3 || cells.length < width * height) return false;
+            List<String> pattern = new ArrayList<>();
+            Map<Character, Object> key = new LinkedHashMap<>();
+            boolean any = false;
+            for (int y = 0; y < height; y++) {
+                StringBuilder row = new StringBuilder();
+                for (int x = 0; x < width; x++) {
+                    Object in = cells[x + y * width];
+                    if (in == null) {
+                        row.append(' ');
+                        continue;
+                    }
+                    char symbol = (char) ('A' + x + y * width);
+                    key.put(symbol, in);
+                    row.append(symbol);
+                    any = true;
+                }
+                pattern.add(row.toString());
+            }
+            if (!any) return false;
+            RECIPES.add(new Shaped(owner(), recipe, output.copy(), pattern, key, addCustom(recipe)));
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            return false;
         }
     }
 
@@ -278,6 +319,10 @@ public final class RecipeBridge {
                     case Smelting s -> smelting(s);
                     case Custom c -> custom(c);
                 };
+                if (json == null && spec instanceof Shaped s && s.live >= 0) {
+                    // a live legacy recipe whose grid cannot be shown still crafts as an opaque legacy recipe
+                    json = custom(new Custom(s.owner, s.source, s.live));
+                }
                 if (json == null) {
                     dropRecorded(spec, "an ingredient cannot be expressed (missing item or empty ore name)");
                     continue;
@@ -491,12 +536,9 @@ public final class RecipeBridge {
         if (o instanceof Item item) return ingredient(new ItemStack(item, 1, OreDictionary.WILDCARD_VALUE));
         if (o instanceof Block block) return ingredient(new ItemStack(block, 1, OreDictionary.WILDCARD_VALUE));
         if (o instanceof List<?> list) {
-            JsonArray arr = new JsonArray();
-            for (Object e : list) {
-                JsonElement j = ingredient(e);
-                if (j != null) arr.add(j);
-            }
-            return arr.isEmpty() ? null : arr;
+            List<JsonElement> alternatives = new ArrayList<>();
+            for (Object e : list) alternatives.add(ingredient(e));
+            return org.kylepitcock.legacyconnector.core.recipe.IngredientAlternatives.of(alternatives);
         }
         if (o instanceof ItemStack stack) {
             Set<String> ids = new LinkedHashSet<>();
@@ -522,6 +564,7 @@ public final class RecipeBridge {
                 ids.add(itemId(modern));
             }
             ids.remove("minecraft:air");
+            org.kylepitcock.legacyconnector.v1_6_4.bridge.VanillaReplacements.widen(ids);
             if (ids.isEmpty()) return null;
             if (ids.size() == 1) {
                 JsonObject j = new JsonObject();
@@ -555,6 +598,7 @@ public final class RecipeBridge {
     private static JsonElement result(ItemStack output) {
         net.minecraft.world.item.ItemStack modern = output.mcc$modern().copy();
         if (modern.isEmpty()) throw new IllegalArgumentException("empty result");
+        modern = org.kylepitcock.legacyconnector.v1_6_4.bridge.VanillaReplacements.result(modern);
         // 1.7.10 allowed a recipe to make several of an item that does not stack; the modern recipe loader rejects the whole recipe then.
         if (modern.getCount() > modern.getMaxStackSize()) modern.setCount(modern.getMaxStackSize());
         var ops = RegistryOps.create(JsonOps.INSTANCE, RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY));
@@ -597,6 +641,7 @@ public final class RecipeBridge {
     private static void collectAll(JsonElement ing, Set<String> into) {
         if (ing == null) return;
         if (ing.isJsonArray()) for (JsonElement e : ing.getAsJsonArray()) collectAll(e, into);
+        else if (ing.isJsonObject() && ing.getAsJsonObject().has("children")) collectAll(ing.getAsJsonObject().get("children"), into);
         else if (ing.isJsonObject() && ing.getAsJsonObject().has("item")) into.add(ing.getAsJsonObject().get("item").getAsString());
         else if (ing.isJsonObject() && ing.getAsJsonObject().has("items")) into.add(ing.getAsJsonObject().get("items").getAsString());
     }

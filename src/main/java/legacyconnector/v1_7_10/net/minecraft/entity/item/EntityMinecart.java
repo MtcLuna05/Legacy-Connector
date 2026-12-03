@@ -680,6 +680,7 @@ public abstract class EntityMinecart extends Entity {
         posX = x0 + ddx * along;
         posZ = z0 + ddz * along;
         setPosition(posX, posY + yOffset, posZ);
+        updatePushForces();
         moveMinecartOnRail(x, y, z, maxSpeed);
         if (ends[0][1] != 0 && MathHelper.floor_double(mcc$get$posX(this)) - x == ends[0][0] && MathHelper.floor_double(mcc$get$posZ(this)) - z == ends[0][2]) {
             setPosition(mcc$get$posX(this), mcc$get$posY(this) + ends[0][1], mcc$get$posZ(this));
@@ -687,7 +688,7 @@ public abstract class EntityMinecart extends Entity {
                 && MathHelper.floor_double(mcc$get$posZ(this)) - z == ends[1][2]) {
             setPosition(mcc$get$posX(this), mcc$get$posY(this) + ends[1][1], mcc$get$posZ(this));
         }
-        applyDrag();
+        applyDragAndPushForces();
         Vec3 after = func_70489_a(mcc$get$posX(this), mcc$get$posY(this), mcc$get$posZ(this));
         if (after != null && before != null) {
             double gain = (before.yCoord - after.yCoord) * 0.05D;
@@ -733,6 +734,21 @@ public abstract class EntityMinecart extends Entity {
         mx = MathHelper.clamp_double(mx, -maxSpeed, maxSpeed);
         mz = MathHelper.clamp_double(mz, -maxSpeed, maxSpeed);
         moveEntity(mx, 0.0D, mz);
+    }
+
+    /**
+     * Forge 1.4.7 hook, called on a rail before the cart is moved: a powered cart's push direction follows its travel (the furnace cart's
+     * own push is kept by {@code EntityMinecartFurnace}); Railcraft's locomotives override it to switch the push off.
+     */
+    protected void updatePushForces() {
+    }
+
+    /**
+     * Forge 1.4.7 hook, called on a rail after the move: the cart's drag and the push of a powered cart. Railcraft's locomotives replace it
+     * with their own thrust (without it the locomotive and the tunnel bore never moved); the default is this version's {@link #applyDrag}.
+     */
+    protected void applyDragAndPushForces() {
+        applyDrag();
     }
 
     /** Rolling friction for one tick: less with a rider. */
@@ -1028,6 +1044,20 @@ public abstract class EntityMinecart extends Entity {
             setDisplayTileOffset(tag.getInteger("DisplayOffset"));
         }
         if (tag.hasKey("CustomName")) setMinecartName(tag.getString("CustomName"));
+        if (minecartType == 2) {
+            pushX = tag.getDouble("PushX");
+            pushZ = tag.getDouble("PushZ");
+            fuel = tag.getShort("Fuel");
+        }
+        // 1.4.7 to 1.6.4: every cart was an inventory and saved its slots (the tunnel bore of Railcraft keeps its bore head and fuel there)
+        if (!(this instanceof EntityMinecartContainer) && tag.hasKey("Items")) {
+            legacyconnector.v1_7_10.net.minecraft.nbt.NBTTagList items = tag.getTagList("Items", 10);
+            for (int i = 0; i < items.tagCount(); ++i) {
+                legacyconnector.v1_7_10.net.minecraft.nbt.NBTTagCompound entry = items.getCompoundTagAt(i);
+                int slot = entry.getByte("Slot") & 255;
+                if (slot < getSizeInventory()) setInventorySlotContents(slot, ItemStack.loadItemStackFromNBT(entry));
+            }
+        }
     }
 
     @Override
@@ -1039,5 +1069,22 @@ public abstract class EntityMinecart extends Entity {
             tag.setInteger("DisplayOffset", getDisplayTileOffset());
         }
         if (hasCustomName) tag.setString("CustomName", entityName);
+        if (minecartType == 2) {
+            tag.setDouble("PushX", pushX);
+            tag.setDouble("PushZ", pushZ);
+            tag.setShort("Fuel", (short) fuel);
+        }
+        if (!(this instanceof EntityMinecartContainer)) {
+            legacyconnector.v1_7_10.net.minecraft.nbt.NBTTagList items = new legacyconnector.v1_7_10.net.minecraft.nbt.NBTTagList();
+            for (int i = 0; i < getSizeInventory(); ++i) {
+                ItemStack stack = getStackInSlot(i);
+                if (stack == null) continue;
+                legacyconnector.v1_7_10.net.minecraft.nbt.NBTTagCompound entry = new legacyconnector.v1_7_10.net.minecraft.nbt.NBTTagCompound();
+                entry.setByte("Slot", (byte) i);
+                stack.writeToNBT(entry);
+                items.appendTag(entry);
+            }
+            if (items.tagCount() > 0) tag.setTag("Items", items);
+        }
     }
 }

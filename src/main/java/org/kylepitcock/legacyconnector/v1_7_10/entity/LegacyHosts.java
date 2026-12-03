@@ -115,6 +115,35 @@ public final class LegacyHosts {
         return info;
     }
 
+    /** Mod classes put into {@code EntityList} directly, waiting for the end of loading (FML's registrations come with more detail). */
+    private static final Map<Class<?>, String[]> MAPPED = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>());
+
+    /**
+     * A mod called {@code EntityList.addMapping} itself (overhauls that take a vanilla name and id over for their subclass):
+     * 1.7.10 saved and synced such an entity like any registered one.
+     */
+    public static void mapped(Class<?> cls, String name) {
+        var mod = org.kylepitcock.legacyconnector.v1_7_10.LegacyModContainer1710.active();
+        if (mod == null || cls == null || cls.getName().startsWith("legacyconnector.") || !Entity.class.isAssignableFrom(cls)) return;
+        MAPPED.putIfAbsent(cls, new String[] {name, mod.record().modernId});
+    }
+
+    /** Registers the types of {@link #mapped} classes nothing else registered; runs at the end of loading, registries still open. */
+    public static void registerMapped() {
+        Map<Class<?>, String[]> pending;
+        synchronized (MAPPED) {
+            pending = new java.util.LinkedHashMap<>(MAPPED);
+            MAPPED.clear();
+        }
+        for (var e : pending.entrySet()) {
+            Class<?> cls = e.getKey();
+            if (info(cls) != null || java.lang.reflect.Modifier.isAbstract(cls.getModifiers())) continue;
+            if (register(cls, e.getValue()[0], e.getValue()[1], 80, 3, true) != null) {
+                legacyconnector.v1_7_10.net.minecraft.entity.EntityList.mcc$registered(cls);
+            }
+        }
+    }
+
     private static final Map<Class<?>, int[]> TRACKING_OVERRIDES = new ConcurrentHashMap<>();
 
     /** The override of the class itself, else of the first registered class it is an instance of ({@code handleEntityTrackers} used {@code isInstance}). */
@@ -290,6 +319,47 @@ public final class LegacyHosts {
     static Class<?> classFor(EntityType<?> type) {
         Info i = BY_TYPE.get(type);
         return i == null ? null : i.legacyClass();
+    }
+
+    /**
+     * The class a client builds for an unregistered legacy entity (a fallback type): the class itself, else its closest concrete
+     * superclass with a {@code (World)} constructor, as 1.7.10 and older sent such a subclass of a vanilla entity as that vanilla
+     * entity (an unregistered mod fireball arrived as a vanilla fireball and was drawn as one). Null when there is none (a mod's own
+     * hook entity extending {@code Entity} directly, which was never sent).
+     */
+    static Class<?> clientClass(Class<?> cls) {
+        return CLIENT_CLASS.get(cls).orElse(null);
+    }
+
+    private static final ClassValue<java.util.Optional<Class<?>>> CLIENT_CLASS = new ClassValue<>() {
+        @Override
+        protected java.util.Optional<Class<?>> computeValue(Class<?> type) {
+            for (Class<?> c = type; c != null && c != Object.class && Entity.class.isAssignableFrom(c); c = c.getSuperclass()) {
+                if (java.lang.reflect.Modifier.isAbstract(c.getModifiers())) continue;
+                try {
+                    c.getDeclaredConstructor(World.class);
+                    return java.util.Optional.of(c);
+                } catch (NoSuchMethodException | LinkageError e) {
+                    // keep looking up the hierarchy
+                }
+            }
+            return java.util.Optional.empty();
+        }
+    };
+
+    /**
+     * Whether 1.7.10 and older sent an entity of this unregistered class to clients at all: only registered mod entities (and their subclasses), the
+     * vanilla entities and their subclasses, and animals had a tracker entry. A mod's own direct {@code Entity} subclass that nothing registered stayed on
+     * the side that spawned it, and such mods spawn one on each side (BuildCraft's quarry arm and its parts): a copy sent by the server joined the
+     * client's own entities with default fields, took the client arm's place and never moved.
+     */
+    static boolean sentToClients(Class<?> cls) {
+        if (trackingFor(cls) != null || legacyconnector.v1_7_10.net.minecraft.entity.passive.IAnimals.class.isAssignableFrom(cls)) return true;
+        for (Class<?> c = cls; c != null && c != Entity.class; c = c.getSuperclass()) {
+            if (BY_CLASS.containsKey(c) || c.getName().startsWith("legacyconnector.")
+                    || legacyconnector.v1_7_10.net.minecraft.entity.EntityList.classToStringMapping.containsKey(c)) return true;
+        }
+        return false;
     }
 
     static boolean isFallback(EntityType<?> type) {

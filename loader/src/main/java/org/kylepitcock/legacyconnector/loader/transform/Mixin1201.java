@@ -54,6 +54,7 @@ final class Mixin1201 {
         /** member renames applied from the tables (the "renamed" class of the proof) */
         int membersRenamed;
         int shadowsRetargeted;
+        int unusedShadowsRemoved;
         /** old descriptors from the jar's refmaps (mixin class to annotation string to descriptor), set by the transformer before the classes are processed */
         Map<String, Map<String, String>> refmaps = Map.of();
 
@@ -81,7 +82,7 @@ final class Mixin1201 {
 
         String summary() {
             return mixinClasses + " mixin class(es), " + stringsMoved + " annotation name(s) moved to 1.21.1, " + requireRemoved + " injector requirement(s) relaxed, " + localsRelaxed + " local capture(s) set to FAILSOFT (a vanilla method whose locals changed skips that injection with a Mixin warning naming the mod's mixin), " + dropped.size()
-                    + " mixin(s) dropped (target missing in 1.21.1); target proof: " + repair.summary() + ", " + membersRenamed + " member name(s) renamed, " + shadowsRetargeted + " inherited @Shadow field(s) retargeted to the declaring superclass";
+                    + " mixin(s) dropped (target missing in 1.21.1); target proof: " + repair.summary() + ", " + membersRenamed + " member name(s) renamed, " + shadowsRetargeted + " inherited @Shadow field(s) retargeted to the declaring superclass, " + unusedShadowsRemoved + " @Shadow member(s) 1.21.1 lacks removed (unused, or with the injectors that used them)";
         }
     }
 
@@ -118,6 +119,8 @@ final class Mixin1201 {
             fixAll(f.visibleAnnotations, ctx);
         }
         for (MethodNode m : node.methods) defineSynchedDataHandler(m);
+        // chat injections whose 1.21.1 target dropped or added parameters keep their original handler behind an adapter (ChatMixin1201)
+        if (targets.size() == 1) st.stringsMoved += ChatMixin1201.apply(node, targets.get(0));
         if (targets.size() == 1) {
             boolean stoodIn = false;
             for (MethodNode m : node.methods) stoodIn |= standInRemovedStaticMember(m, targets.get(0), node.name, st);
@@ -146,6 +149,8 @@ final class Mixin1201 {
             }
         }
         st.shadowsRetargeted += retargetInheritedShadowFields(node, targets, h);
+        st.unusedShadowsRemoved += removeUnusedMissingShadows(node, targets, h, st.repair.notes);
+        st.repair.dropped += (int) st.repair.notes.stream().filter(n -> n.startsWith("Mixin " + node.name + ": injector ")).count();
         String shadow = missingShadow(node, targets, h);
         if (shadow != null) {
             st.dropped.add(node.name + " (@Shadow " + shadow + " does not exist in " + targets.get(0) + ")");
@@ -331,6 +336,68 @@ final class Mixin1201 {
             if (found != null && !found) return f.name + ":" + f.desc;
         }
         return null;
+    }
+
+    /**
+     * A {@code @Shadow} member 1.21.1 no longer has would cost the whole mixin. One that the mixin's own code never touches (declared and left over) is just
+     * removed; one that only some injector handlers use takes those handlers with it, so the other injectors of the class still apply. A missing member that
+     * ordinary mixin code uses stays, and the mixin is dropped. Returns the number of shadow members removed.
+     */
+    static int removeUnusedMissingShadows(ClassNode node, List<String> targets, Mc1201Hierarchy h, List<String> notes) {
+        if (targets.size() != 1) return 0;
+        String target = targets.get(0);
+        if (!target.startsWith("net/minecraft/") || McMembers1201.get(target) == null) return 0;
+        java.util.Map<String, Set<MethodNode>> users = new java.util.HashMap<>();
+        for (MethodNode m : node.methods) {
+            for (org.objectweb.asm.tree.AbstractInsnNode in : m.instructions.toArray()) {
+                if (in instanceof org.objectweb.asm.tree.FieldInsnNode fi && fi.owner.equals(node.name)) users.computeIfAbsent(fi.name + ":" + fi.desc, k -> new java.util.HashSet<>()).add(m);
+                else if (in instanceof org.objectweb.asm.tree.MethodInsnNode mi && mi.owner.equals(node.name)) users.computeIfAbsent(mi.name + mi.desc, k -> new java.util.HashSet<>()).add(m);
+                else if (in instanceof org.objectweb.asm.tree.InvokeDynamicInsnNode id) {
+                    for (Object arg : id.bsmArgs) {
+                        if (!(arg instanceof org.objectweb.asm.Handle handle) || !handle.getOwner().equals(node.name)) continue;
+                        users.computeIfAbsent(handle.getName() + handle.getDesc(), k -> new java.util.HashSet<>()).add(m);
+                        users.computeIfAbsent(handle.getName() + ":" + handle.getDesc(), k -> new java.util.HashSet<>()).add(m);
+                    }
+                }
+            }
+        }
+        List<FieldNode> goneFields = new java.util.ArrayList<>();
+        List<MethodNode> goneMethods = new java.util.ArrayList<>();
+        Set<MethodNode> handlers = new java.util.LinkedHashSet<>();
+        for (FieldNode f : node.fields) {
+            if (!plainShadow(f.invisibleAnnotations, f.visibleAnnotations) || !Boolean.FALSE.equals(hasMember(target, f.name + ":" + f.desc, false, h, new java.util.HashSet<>()))) continue;
+            Set<MethodNode> u = users.getOrDefault(f.name + ":" + f.desc, Set.of());
+            if (u.stream().allMatch(m -> isLoneHandler(m, users))) {
+                goneFields.add(f);
+                handlers.addAll(u);
+            }
+        }
+        for (MethodNode s : node.methods) {
+            if (!plainShadow(s.invisibleAnnotations, s.visibleAnnotations) || !Boolean.FALSE.equals(hasMember(target, s.name + s.desc, true, h, new java.util.HashSet<>()))) continue;
+            Set<MethodNode> u = users.getOrDefault(s.name + s.desc, Set.of());
+            if (u.stream().allMatch(m -> isLoneHandler(m, users))) {
+                goneMethods.add(s);
+                handlers.addAll(u);
+            }
+        }
+        node.fields.removeAll(goneFields);
+        node.methods.removeAll(goneMethods);
+        node.methods.removeAll(handlers);
+        for (MethodNode m : handlers) notes.add("Mixin " + node.name + ": injector " + m.name + " dropped: it uses a @Shadow member that " + target + " no longer has");
+        return goneFields.size() + goneMethods.size();
+    }
+
+    /** An injector handler that no other code of the mixin refers to, so it can be removed on its own. */
+    private static boolean isLoneHandler(MethodNode m, java.util.Map<String, Set<MethodNode>> users) {
+        if (!users.getOrDefault(m.name + m.desc, Set.of()).isEmpty()) return false;
+        List<AnnotationNode> all = new java.util.ArrayList<>();
+        if (m.visibleAnnotations != null) all.addAll(m.visibleAnnotations);
+        if (m.invisibleAnnotations != null) all.addAll(m.invisibleAnnotations);
+        return all.stream().anyMatch(a -> InjectionRepair.isInjector(a.desc));
+    }
+
+    private static boolean plainShadow(List<AnnotationNode> invisible, List<AnnotationNode> visible) {
+        return (hasShadow(invisible) || hasShadow(visible)) && !shadowHasPrefix(invisible) && !shadowHasPrefix(visible);
     }
 
     /**

@@ -198,7 +198,26 @@ public final class Ids {
     public static synchronized void claimBlock(Block block, int requestedId) {
         reg();
         if (r().blockId(block) >= 0) return;
+        noteConstructor(block);
         claimBlockInternal(block, requestedId);
+    }
+
+    /** The mod whose loading phase constructed each block/item of a shim class itself ({@code new Item(id)}, {@code new ItemFood(...)}). */
+    private static final java.util.Map<Object, org.kylepitcock.legacyconnector.core.LegacyModRecord> SHIM_CLASS_OWNERS = new java.util.IdentityHashMap<>();
+
+    /**
+     * A mod may build its content from the shim's own classes ({@code new Item(id).setItemName("paste")}: ExtrabiomesXL's cactus paste): the class
+     * names no mod package, so the mod is the one whose phase is running.
+     */
+    private static void noteConstructor(Object obj) {
+        if (!obj.getClass().getName().startsWith("legacyconnector.")) return;
+        var active = org.kylepitcock.legacyconnector.v1_7_10.LegacyModContainer1710.active();
+        if (active != null && active.record() != null) SHIM_CLASS_OWNERS.put(obj, active.record());
+    }
+
+    /** The mod that constructed a block/item of a shim class (see {@link #noteConstructor}); null for any other object or vanilla content. */
+    public static synchronized org.kylepitcock.legacyconnector.core.LegacyModRecord constructedBy(Object obj) {
+        return SHIM_CLASS_OWNERS.get(obj);
     }
 
     private static IdRegistry r() {
@@ -270,6 +289,7 @@ public final class Ids {
     public static synchronized void claimItem(Item item, int constructorId) {
         IdRegistry r = reg();
         if (r.itemId(item) >= 0) return;
+        noteConstructor(item);
         int requested = constructorId + 256;
         if (requested < blocks.length && r.isTaken(IdRegistry.Kind.BLOCK, requested) && item instanceof ItemBlock) {
             if (r.claimBlockItem(requested, item)) {
@@ -281,7 +301,13 @@ public final class Ids {
     }
 
     private static int claimItemInternal(Item item, int requested) {
-        if (requested > 0 && requested < items.length && items[requested] == null) registry.release(IdRegistry.Kind.ITEM, requested);
+        if (requested > 0 && requested < items.length && items[requested] == null) {
+            // a mod that cleared a vanilla item's entry and takes its id replaces that item (recipes follow, see VanillaReplacements)
+            Object vanilla = requested >= 256 && "minecraft".equals(registry.ownerOf(IdRegistry.Kind.ITEM, requested)) ? registry.get(IdRegistry.Kind.ITEM, requested) : null;
+            if (registry.release(IdRegistry.Kind.ITEM, requested) && vanilla instanceof Item replaced) {
+                org.kylepitcock.legacyconnector.v1_6_4.bridge.VanillaReplacements.note(replaced, item);
+            }
+        }
         String owner = ownerLabel(item);
         String holder = requested > 0 ? registry.holderOf(IdRegistry.Kind.ITEM, requested) : null;
         int id = registry.claimItem(item, requested, owner);

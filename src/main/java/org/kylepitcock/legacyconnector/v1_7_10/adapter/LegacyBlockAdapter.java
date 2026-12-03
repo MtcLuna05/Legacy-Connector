@@ -135,7 +135,9 @@ public class LegacyBlockAdapter extends net.minecraft.world.level.block.Block {
         this.ownRaycast = overrides(legacy, "collisionRayTrace", World.class, int.class, int.class, int.class,
                 legacyconnector.v1_7_10.net.minecraft.util.Vec3.class, legacyconnector.v1_7_10.net.minecraft.util.Vec3.class);
         this.collisionList = overrides(legacy, "addCollisionBoxesToList", World.class, int.class, int.class, int.class, AxisAlignedBB.class,
-                java.util.List.class, legacyconnector.v1_7_10.net.minecraft.entity.Entity.class);
+                java.util.List.class, legacyconnector.v1_7_10.net.minecraft.entity.Entity.class)
+                // a mod's stairs inherit the shim BlockStairs' slab-and-step boxes (overrides() does not look into shim classes)
+                || legacy instanceof legacyconnector.v1_7_10.net.minecraft.block.BlockStairs;
         this.ladder = overrides(legacy, "isLadder", legacyconnector.v1_7_10.net.minecraft.world.IBlockAccess.class, int.class, int.class, int.class,
                 EntityLivingBase.class);
         this.pickBlock = overrides(legacy, "getPickBlock", legacyconnector.v1_7_10.net.minecraft.util.MovingObjectPosition.class, World.class, int.class, int.class, int.class)
@@ -594,7 +596,7 @@ public class LegacyBlockAdapter extends net.minecraft.world.level.block.Block {
         }
         // A light that depends on its surroundings (Xycraft's lights follow the redstone around them) changes without its block state
         // changing, and the light engine only re-reads a block's emission when the block is checked: relight after the neighbour update.
-        if (dynamicLight && level instanceof net.minecraft.server.level.ServerLevel server) server.getLightEngine().checkBlock(pos);
+        if (dynamicLight && !level.isClientSide) org.kylepitcock.legacyconnector.core.network.LightRecheck.check(level, pos);
     }
 
     @Override
@@ -768,8 +770,8 @@ public class LegacyBlockAdapter extends net.minecraft.world.level.block.Block {
             // the light engine's worker threads: the legacy code reads the chunk being lit, never the level, whose block reads
             // wait for chunks the busy server thread cannot finish (ChromatiCraft's pylon reads its tile entity: the server hung)
             var chunk = l.getChunkSource().getChunkForLighting(pos.getX() >> 4, pos.getZ() >> 4);
-            if (!(chunk instanceof BlockGetter c)) return super.getLightEmission(state, level, pos);
-            view = c;
+            if (!(chunk instanceof BlockGetter)) return super.getLightEmission(state, level, pos);
+            view = new LightingView(l);
         }
         try {
             return Math.min(15, Math.max(0, legacy.getLightValue(BlockAccessView.of(view), pos.getX(), pos.getY(), pos.getZ())));
@@ -779,9 +781,58 @@ public class LegacyBlockAdapter extends net.minecraft.world.level.block.Block {
         }
     }
 
+    /**
+     * What the light engine's worker threads let legacy code read: the loaded chunks only (never the level), each position from its own chunk.
+     * A chunk's own block read wraps a position of a neighbouring chunk back into itself, so a light that follows the power beside it read
+     * the wrong block at a chunk border (Xycraft's lights).
+     */
+    private static final class LightingView implements BlockGetter {
+        private final net.minecraft.world.level.Level level;
+
+        LightingView(net.minecraft.world.level.Level level) {
+            this.level = level;
+        }
+
+        private BlockGetter chunk(BlockPos pos) {
+            return level.getChunkSource().getChunkForLighting(pos.getX() >> 4, pos.getZ() >> 4) instanceof BlockGetter c ? c : null;
+        }
+
+        @Override
+        public net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(BlockPos pos) {
+            BlockGetter c = chunk(pos);
+            return c == null ? null : c.getBlockEntity(pos);
+        }
+
+        @Override
+        public BlockState getBlockState(BlockPos pos) {
+            BlockGetter c = chunk(pos);
+            return c == null ? net.minecraft.world.level.block.Blocks.AIR.defaultBlockState() : c.getBlockState(pos);
+        }
+
+        @Override
+        public net.minecraft.world.level.material.FluidState getFluidState(BlockPos pos) {
+            return getBlockState(pos).getFluidState();
+        }
+
+        @Override
+        public int getHeight() {
+            return level.getHeight();
+        }
+
+        @Override
+        public int getMinBuildHeight() {
+            return level.getMinBuildHeight();
+        }
+    }
+
     private static boolean onOwnThread(net.minecraft.world.level.Level level) {
         if (level instanceof net.minecraft.server.level.ServerLevel server) return server.getServer().isSameThread();
         return com.mojang.blaze3d.systems.RenderSystem.isOnRenderThread();
+    }
+
+    /** Whether the light this block gives can change without its block state changing ({@code getLightValue(IBlockAccess, x, y, z)}). */
+    public boolean dynamicLight() {
+        return dynamicLight;
     }
 
     @Override

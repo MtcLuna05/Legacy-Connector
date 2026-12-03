@@ -50,6 +50,9 @@ public final class EventBridge1122 {
         }
     }
 
+    /** Set while a legacy item's onBlockStartBreak runs, so the blocks it breaks do not start it again. */
+    private static final ThreadLocal<Boolean> START_BREAK = ThreadLocal.withInitial(() -> false);
+
     private static EntityPlayer player(net.minecraft.world.entity.player.Player p) {
         return EntityBridge1122.wrap(p) instanceof EntityPlayer player ? player : null;
     }
@@ -381,6 +384,19 @@ public final class EventBridge1122 {
         });
         // shears on IShearable blocks (leaves, bushes): 1.12's ItemShears.onBlockStartBreak
         bus.addListener(net.neoforged.bus.api.EventPriority.LOW, Shears1122::onBreak);
+        // Forge's Item.onBlockStartBreak of a legacy item (NeoForge has no such hook): after the break event, true cancels the break. Area
+        // tools break their other blocks here; the blocks they break themselves are no new start.
+        bus.addListener(net.neoforged.bus.api.EventPriority.LOWEST, (net.neoforged.neoforge.event.level.BlockEvent.BreakEvent e) -> {
+            if (e.isCanceled() || START_BREAK.get() || !(e.getPlayer() instanceof net.minecraft.server.level.ServerPlayer sp)) return;
+            var stack = sp.getMainHandItem();
+            if (!(stack.getItem() instanceof org.kylepitcock.legacyconnector.v1_12_2.adapter.Legacy1122Item item)) return;
+            START_BREAK.set(true);
+            try {
+                if (item.mcc$blockStartBreak(stack, e.getPos(), sp)) e.setCanceled(true);
+            } finally {
+                START_BREAK.set(false);
+            }
+        });
         bus.addListener((net.neoforged.neoforge.event.level.BlockEvent.BreakEvent e) -> {
             if (!wants(legacyconnector.v1_12_2.net.minecraftforge.event.world.BlockEvent.BreakEvent.class)) return;
             if (!(e.getLevel() instanceof net.minecraft.world.level.Level level)) return;
@@ -477,6 +493,13 @@ public final class EventBridge1122 {
     // ------------------------------------------------------------------ area F: FML item pickup
 
     private static void registerAreaF(IEventBus bus) {
+        // a player throws an item out: posted before the item entity is spawned, as Forge 1.12 did (mods look for items next to it, e.g. to revive a tamed mob)
+        bus.addListener((net.neoforged.neoforge.event.entity.item.ItemTossEvent e) -> {
+            if (!wants(legacyconnector.v1_12_2.net.minecraftforge.event.entity.item.ItemTossEvent.class) || player(e.getPlayer()) == null) return;
+            if (!(EntityBridge1122.wrap(e.getEntity()) instanceof legacyconnector.v1_12_2.net.minecraft.entity.item.EntityItem item)) return;
+            var legacy = new legacyconnector.v1_12_2.net.minecraftforge.event.entity.item.ItemTossEvent(item, player(e.getPlayer()));
+            if (post(legacy)) e.setCanceled(true);
+        });
         bus.addListener((net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent.Post e) -> {
             if (!wants(PlayerEvent.ItemPickupEvent.class) || player(e.getPlayer()) == null) return;
             var item = EntityBridge1122.wrap(e.getItemEntity()) instanceof legacyconnector.v1_12_2.net.minecraft.entity.item.EntityItem i ? i : null;

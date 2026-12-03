@@ -121,7 +121,34 @@ public final class ForgeApi1201 {
         field.set(target, value);
     }
 
-    private static final java.util.Set<String> SKIPPED_REGISTERS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /**
+     * {@code Class.getConstructor} in mod code: a Minecraft constructor that 1.20.1 had public and 1.21.1 made private ({@code ResourceLocation(String,
+     * String)}, replaced by factories) is still handed out to reflective callers, made accessible, instead of a NoSuchMethodException.
+     */
+    public static java.lang.reflect.Constructor<?> classGetConstructor(Class<?> owner, Class<?>... types) throws NoSuchMethodException {
+        try {
+            return owner.getConstructor(types);
+        } catch (NoSuchMethodException e) {
+            if (owner.getName().startsWith("net.minecraft.")) {
+                try {
+                    java.lang.reflect.Constructor<?> declared = owner.getDeclaredConstructor(types);
+                    declared.setAccessible(true);
+                    return declared;
+                } catch (NoSuchMethodException | RuntimeException ignored) {
+                    // the constructor is gone, not hidden: the mod gets the failure for what it asked
+                }
+            }
+            throw e;
+        }
+    }
+
+    /** {@code Proxy.newProxyInstance} in mod code: the handler is wrapped (see {@link org.kylepitcock.legacyconnector.v1_20_1.migrate.LegacyProxyHandler}). */
+    public static Object proxyNewProxyInstance(ClassLoader loader, Class<?>[] interfaces, java.lang.reflect.InvocationHandler handler) {
+        return java.lang.reflect.Proxy.newProxyInstance(loader, interfaces,
+                handler == null ? null : new org.kylepitcock.legacyconnector.v1_20_1.migrate.LegacyProxyHandler(handler));
+    }
+
+    private static final java.util.Set<String> SKIPPED_REGISTERS =java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /**
      * {@code DeferredRegister.register(bus)} of a library that runs next to its native 1.21.1 build ("side-by-side"): both copies register the library's own
@@ -148,6 +175,7 @@ public final class ForgeApi1201 {
         } catch (IllegalArgumentException e) {
             String message = e.getCause() != null && e.getCause().getMessage() != null ? e.getCause().getMessage() : e.getMessage();
             if (message != null && message.contains("IModBusEvent events are not allowed")) {
+                bus.unregister(target); // register may have attached earlier methods before it reached the mod bus event
                 registerSplit(bus, target);
                 return;
             }
@@ -303,6 +331,9 @@ public final class ForgeApi1201 {
             boolean isStatic = java.lang.reflect.Modifier.isStatic(method.getModifiers());
             if (!isStatic && isClass) continue;
             Class<? extends net.neoforged.bus.api.Event> eventType = (Class<? extends net.neoforged.bus.api.Event>) method.getParameterTypes()[0];
+            // Forge posted the overlay registration on the mod bus only, so a handler of it on a game bus object never ran; mods that also
+            // register the same object on the mod bus would get their overlays twice (Paojiao134, paojiao-connector).
+            if (eventType.getName().equals("legacyconnector.v1_20_1.net.minecraftforge.client.event.RegisterGuiOverlaysEvent")) continue;
             method.setAccessible(true);
             net.neoforged.bus.api.IEventBus where = net.neoforged.fml.event.IModBusEvent.class.isAssignableFrom(eventType) && modBus != null ? modBus : bus;
             where.addListener(sub.priority(), sub.receiveCanceled(), (Class) eventType, (java.util.function.Consumer) event -> {
@@ -327,6 +358,27 @@ public final class ForgeApi1201 {
             Object value = supplier.get();
             if (value == null) throw new NullPointerException("The supplier of " + register.getRegistryKey().location() + " entry '" + name + "' returned null");
             return value instanceof com.mojang.serialization.MapCodec.MapCodecCodec<?> m ? m.codec() : value;
+        });
+    }
+
+    /** RegisterEvent also accepts legacy codecs for host registries whose entries became map codecs. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public static void registerEventValue(RegisterEvent event, net.minecraft.resources.ResourceKey key, ResourceLocation id, Supplier supplier) {
+        event.register(key, id, () -> {
+            Object value = supplier.get();
+            if (!(value instanceof com.mojang.serialization.Codec<?> codec)) return value;
+            if (key.equals(net.minecraft.core.registries.Registries.BIOME_SOURCE)
+                    || key.equals(net.minecraft.core.registries.Registries.CHUNK_GENERATOR)
+                    || key.equals(net.minecraft.core.registries.Registries.MATERIAL_CONDITION)
+                    || key.equals(net.minecraft.core.registries.Registries.MATERIAL_RULE)
+                    || key.equals(net.minecraft.core.registries.Registries.DENSITY_FUNCTION_TYPE)
+                    || key.equals(net.neoforged.neoforge.registries.NeoForgeRegistries.Keys.BIOME_MODIFIER_SERIALIZERS)
+                    || key.equals(net.neoforged.neoforge.registries.NeoForgeRegistries.Keys.STRUCTURE_MODIFIER_SERIALIZERS)
+                    || key.equals(net.neoforged.neoforge.registries.NeoForgeRegistries.Keys.GLOBAL_LOOT_MODIFIER_SERIALIZERS)) {
+                return codec instanceof com.mojang.serialization.MapCodec.MapCodecCodec<?> wrapped
+                        ? wrapped.codec() : com.mojang.serialization.MapCodec.assumeMapUnsafe(codec);
+            }
+            return value;
         });
     }
 

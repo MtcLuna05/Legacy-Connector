@@ -443,6 +443,10 @@ public class World implements IBlockAccess {
         BlockState current = lvl().getBlockState(p);
         boolean ore = !state.isAir() && current.is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD)
                 && !state.is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD);
+        // A bedrock ore (bedrock replaced by a solid block: HBM's bedrock ore and the depth rock around it, #380) belongs to the floor of
+        // the world, which only the deep pass reaches: it is kept there whole and refused by the normal pass (no cell split). It was
+        // refused by both, and the generator then failed on the missing tile entity of the refused ore, losing the rest of its chunk.
+        if (!state.isAir() && current.is(Blocks.BEDROCK) && !state.is(Blocks.BEDROCK)) return !deep;
         // shifted mode: the shifted pass keeps the ore writes only, the normal pass everything but them (no cell cut through a vein)
         if (shifted) return deep ? !ore : ore;
         // The deep pass above modern 0 (the crossing band) shares the cells of the normal pass there, keyed by modern height.
@@ -761,9 +765,12 @@ public class World implements IBlockAccess {
         if (!(state.getBlock() instanceof org.kylepitcock.legacyconnector.v1_7_10.adapter.LegacyBlockAdapter a) || a.isDeepVariant()) return state;
         var twin = a.familyBase().deepVariant(); // a flattened subtype block shares its base's twin
         if (twin == null) return state;
+        int meta = org.kylepitcock.legacyconnector.v1_7_10.adapter.LegacyBlockAdapter.metaOf(state);
+        // an ore sharing its block with machines (Applied Energistics' world block): only the values without a tile entity are rock
+        if (a instanceof org.kylepitcock.legacyconnector.v1_7_10.adapter.LegacyEntityBlockAdapter && ((Block) a.legacy()).hasTileEntity(meta)) return state;
         BlockState current = lvl().getBlockState(p);
         boolean deep = current.is(Blocks.DEEPSLATE) || current.getBlock() == twin;
-        return deep ? twin.stateForMeta(org.kylepitcock.legacyconnector.v1_7_10.adapter.LegacyBlockAdapter.metaOf(state)) : state;
+        return deep ? twin.stateForMeta(meta) : state;
 
     }
 
@@ -1116,6 +1123,9 @@ public class World implements IBlockAccess {
         if (level.isOutsideBuildHeight(p)) return;
         BlockState s = level.getBlockState(p);
         level.sendBlockUpdated(p, s, s, 3);
+        // an unchanged state brings no light check to the client, where 1.7.10 re-checked the light of every updated block
+        if (!level.isClientSide() && s.getBlock() instanceof org.kylepitcock.legacyconnector.v1_7_10.adapter.LegacyBlockAdapter adapter
+                && adapter.dynamicLight()) org.kylepitcock.legacyconnector.core.network.LightRecheck.check(level, p);
     }
 
     public void markBlockForRenderUpdate(int x, int y, int z) {
@@ -1415,8 +1425,11 @@ public class World implements IBlockAccess {
         var provided = mcc$get$provider(this).worldChunkMgr;
         if (provided != null && !(provided instanceof legacyconnector.v1_7_10.net.minecraft.world.biome.WorldChunkManager.WorldView)) {
             legacyconnector.v1_7_10.net.minecraft.world.biome.BiomeGenBase biome;
-            synchronized (provided) {
-                biome = provided.getBiomeGenAt(x, z);
+            // the server's lookups share the generation monitor; a client world's managers must not wait for the server's workers
+            synchronized (isRemote ? provided : org.kylepitcock.legacyconnector.v1_7_10.dimension.LegacyGeneration.LOCK) {
+                synchronized (provided) {
+                    biome = provided.getBiomeGenAt(x, z);
+                }
             }
             if (biome != null) return biome;
         }
@@ -1843,11 +1856,12 @@ public class World implements IBlockAccess {
         return mcc$levelObject() instanceof ServerLevel s ? s.getSeed() : 0L;
     }
 
-    private legacyconnector.v1_7_10.net.minecraft.world.storage.WorldInfo mcc$info;
+    /** 1.7.10's {@code World.worldInfo} ({@code field_72986_A}): mods replace it by reflection (LOTR swaps in its own LOTRWorldInfo). */
+    protected legacyconnector.v1_7_10.net.minecraft.world.storage.WorldInfo worldInfo;
 
     public legacyconnector.v1_7_10.net.minecraft.world.storage.WorldInfo getWorldInfo() {
-        if (mcc$info == null) mcc$info = new legacyconnector.v1_7_10.net.minecraft.world.storage.WorldInfo(this);
-        return mcc$info;
+        if (worldInfo == null) worldInfo = new legacyconnector.v1_7_10.net.minecraft.world.storage.WorldInfo(this);
+        return worldInfo;
     }
 
     public ChunkCoordinates getSpawnPoint() {
@@ -2454,7 +2468,8 @@ public class World implements IBlockAccess {
 
     public boolean updateLightByType(EnumSkyBlock type, int x, int y, int z) {
         LevelAccessor level = lvl();
-        if (level.getLightEngine() != null) level.getLightEngine().checkBlock(pos(x, y, z));
+        if (level instanceof Level live) org.kylepitcock.legacyconnector.core.network.LightRecheck.check(live, pos(x, y, z));
+        else if (level.getLightEngine() != null) level.getLightEngine().checkBlock(pos(x, y, z));
         return true;
     }
 

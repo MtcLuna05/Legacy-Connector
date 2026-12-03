@@ -73,10 +73,20 @@ public final class LegacyResourceConverter {
 
         String modern = normalizePath(path);
         if (modern.contains("/textures/")) sawTextures = true;
+        if (isImagePath(modern)) {
+            // legacy texture loading went through ImageIO, which reads JPEG, GIF and BMP too (AVP binds models/m577apc/apc02.jpg); the modern
+            // NativeImage only reads PNG ("Bad PNG Signature"). Re-encoded as PNG under the same name, so code binding the old path still finds it.
+            byte[] png = toPng(data);
+            if (png != null) data = png;
+        }
 
         if (modern.endsWith(".lang")) {
             // assets/<ns>/lang/en_us.lang -> merged into assets/<ns>/lang/en_us.json
             String jsonPath = modern.substring(0, modern.length() - ".lang".length()) + ".json";
+            // FML's LanguageRegistry loaded every .lang file below assets/<ns>/lang/ into the table named by its file name, so a file in a
+            // sub folder (Hardcore Ender Expansion: lang/compendium/en_US.lang) joined the same language
+            java.util.regex.Matcher nestedLang = NESTED_LANG.matcher(jsonPath);
+            if (nestedLang.matches()) jsonPath = nestedLang.group(1) + nestedLang.group(2) + ".json";
             Map<String, String> entries = langs.computeIfAbsent(jsonPath, k -> new LinkedHashMap<>());
             parseLang(new String(data, StandardCharsets.UTF_8), entries);
             // CoFH's mods keep their language files in assets/<ns>/language/ and read them themselves (BaseMod.LangManager through the resource
@@ -109,6 +119,8 @@ public final class LegacyResourceConverter {
             String namespace = modern.substring("assets/".length(), modern.indexOf('/', "assets/".length()));
             // 1.12 SoundListSerializer constructs a ResourceLocation directly for both file and event references.
             data = convertSounds(data, version == LegacyVersion.V1_12_2 ? "minecraft" : namespace);
+        } else if (modern.matches("assets/[^/]+/shaders/program/[^/]+\\.(vsh|fsh)")) {
+            data = LegacyShaderConverter.toCoreProfile(modern, data);
         } else if (modern.endsWith(".mcmeta")) {
             data = sanitizeMcmeta(data);
         } else if (modern.endsWith(".json") && modern.contains("/models/") && !isVanillaShapedModel(data)) {
@@ -225,6 +237,76 @@ public final class LegacyResourceConverter {
         }
     }
 
+    /**
+     * An animated texture whose strip height is not a multiple of its width: 1.7.10 and 1.12 made {@code height / width} square frames and
+     * ignored the rest; 1.21 rejects the sprite ("not multiple of frame size") and the block shows the missing texture (ApocalypseCraft's
+     * 28x3648 TV screen, #339). The strip is cut to the whole frames. Only strips with an animation .mcmeta and no explicit frame size.
+     */
+    static void cropAnimationStrips(Map<String, byte[]> output) {
+        for (var e : new java.util.ArrayList<>(output.entrySet())) {
+            String meta = e.getKey();
+            if (!meta.endsWith(".png.mcmeta") || !meta.contains("/textures/")) continue;
+            String png = meta.substring(0, meta.length() - ".mcmeta".length());
+            byte[] image = output.get(png);
+            if (image == null) continue;
+            try {
+                if (!(JsonParser.parseString(new String(e.getValue(), StandardCharsets.UTF_8)) instanceof JsonObject obj)
+                        || !(obj.get("animation") instanceof JsonObject anim) || anim.has("width") || anim.has("height")) continue;
+                byte[] cropped = cropToSquareFrames(image);
+                if (cropped != null) {
+                    output.put(png, cropped);
+                    LOG.debug("{}: animation strip height is not a multiple of its width; cut to whole frames as 1.12 read it", png);
+                }
+            } catch (RuntimeException ex) {
+                // malformed metadata or image: left as it is
+            }
+        }
+    }
+
+    static boolean isImagePath(String path) {
+        String p = path.toLowerCase(Locale.ROOT);
+        return p.endsWith(".png") || p.endsWith(".jpg") || p.endsWith(".jpeg") || p.endsWith(".gif") || p.endsWith(".bmp");
+    }
+
+    /** A non-PNG image (JPEG, GIF, BMP: anything ImageIO reads) re-encoded as PNG, or null when it already is a PNG or cannot be read. */
+    static byte[] toPng(byte[] data) {
+        if (data.length >= 4 && (data[0] & 0xFF) == 0x89 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G') return null;
+        try {
+            java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(data));
+            if (img == null) return null;
+            java.awt.image.BufferedImage argb = new java.awt.image.BufferedImage(img.getWidth(), img.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            java.awt.Graphics g = argb.getGraphics();
+            g.drawImage(img, 0, 0, null);
+            g.dispose();
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            if (!javax.imageio.ImageIO.write(argb, "png", out)) return null;
+            return out.toByteArray();
+        } catch (java.io.IOException | RuntimeException ex) {
+            return null;
+        }
+    }
+
+    /** The image cut to a multiple of its width in height, or null when it already is one (or is not a readable PNG). */
+    static byte[] cropToSquareFrames(byte[] png) {
+        // IHDR: width and height at bytes 16..23 of a PNG
+        if (png.length < 24 || (png[0] & 0xFF) != 0x89 || png[1] != 'P' || png[2] != 'N' || png[3] != 'G') return null;
+        int w = java.nio.ByteBuffer.wrap(png, 16, 4).getInt();
+        int h = java.nio.ByteBuffer.wrap(png, 20, 4).getInt();
+        if (w <= 0 || h <= w || h % w == 0) return null;
+        try {
+            java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(png));
+            if (img == null) return null;
+            java.awt.image.BufferedImage sub = img.getSubimage(0, 0, w, h / w * w);
+            java.awt.image.BufferedImage copy = new java.awt.image.BufferedImage(sub.getWidth(), sub.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            copy.getGraphics().drawImage(sub, 0, 0, null);
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(copy, "png", out);
+            return out.toByteArray();
+        } catch (java.io.IOException | RuntimeException ex) {
+            return null;
+        }
+    }
+
     /** Called once all entries are seen; returns every resource to write into the transformed jar. */
     public Map<String, byte[]> finish() {
         addVanillaModelShims();
@@ -257,12 +339,15 @@ public final class LegacyResourceConverter {
             output.put(path, GSON.toJson(root).getBytes(StandardCharsets.UTF_8));
         }
         breakOverrideCycles(output);
+        cropAnimationStrips(output);
         ctm.apply(output);
         if (sawTextures) {
             output.putIfAbsent("assets/minecraft/atlases/blocks.json", BLOCK_ATLAS.getBytes(StandardCharsets.UTF_8));
         }
         return output;
     }
+
+    private static final java.util.regex.Pattern NESTED_LANG = java.util.regex.Pattern.compile("(assets/[^/]+/lang/)(?:[^/]+/)+([^/]+)\\.json");
 
     private static final java.util.regex.Pattern MODEL_FILE = java.util.regex.Pattern.compile("assets/([^/]+)/models/(.+)\\.json");
 

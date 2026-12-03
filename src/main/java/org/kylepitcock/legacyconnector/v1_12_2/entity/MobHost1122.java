@@ -507,6 +507,19 @@ public class MobHost1122 extends PathfinderMob implements LivingHost1122, IEntit
         return super.getDamageAfterArmorAbsorb(source, amount);
     }
 
+    /** A legacy getTotalArmorValue override (a fixed armour value instead of the ARMOR attribute) is the armour the damage formula and the HUD read. */
+    @Override
+    public int getArmorValue() {
+        EntityLivingBase l = living();
+        if (l != null && Hosts1122.overrides(legacy.getClass(), "getTotalArmorValue")) return l.getTotalArmorValue();
+        return super.getArmorValue();
+    }
+
+    @Override
+    public int mcc$superArmorValue() {
+        return super.getArmorValue();
+    }
+
     @Override
     protected int decreaseAirSupply(int air) {
         EntityLivingBase l = living();
@@ -531,6 +544,29 @@ public class MobHost1122 extends PathfinderMob implements LivingHost1122, IEntit
         EntityLivingBase l = living();
         if (l != null && Hosts1122.overrides(legacy.getClass(), "onDeathUpdate")) l.mcc$onDeathUpdate();
         else super.tickDeath();
+    }
+
+    private boolean inLegacySetDead;
+
+    /**
+     * 1.12's death animation ends in {@code setDead()}, which mods override to do their last act (Kindred Legacy hands the owner the
+     * tameable's summon item). The modern game removes a killed mob without it, so the mod's override runs here, once, before the removal.
+     */
+    @Override
+    public void remove(net.minecraft.world.entity.Entity.RemovalReason reason) {
+        if (reason == RemovalReason.KILLED && !inLegacySetDead && !isRemoved() && legacy != null
+                && Hosts1122.overrides(legacy.getClass(), "setDead")) {
+            inLegacySetDead = true;
+            try {
+                legacy.setDead();
+            } catch (Throwable t) {
+                Hosts1122.failed(legacy.getClass(), "setDead", t);
+            } finally {
+                inLegacySetDead = false;
+            }
+            if (isRemoved()) return;
+        }
+        super.remove(reason);
     }
 
     @Override

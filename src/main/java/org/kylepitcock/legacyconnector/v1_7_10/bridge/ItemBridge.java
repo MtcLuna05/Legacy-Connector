@@ -451,8 +451,9 @@ public final class ItemBridge {
         for (int id = 256; id < list.length; id++) {
             Item item = list[id];
             if (item == null || item instanceof ItemBlock || NAMES.containsKey(item) || !item.mcc$variants.isEmpty()) continue;
-            if (item.getClass().getName().startsWith("legacyconnector.")) continue;
-            var owner = BlockBridge.ownerOf(item.getClass());
+            // an instance of a shim class itself (new Item(id), new ItemFood(...)): owned by the mod whose phase constructed it, if any
+            var owner = item.getClass().getName().startsWith("legacyconnector.") ? legacyconnector.v1_6_4.net.minecraft.util.Ids.constructedBy(item)
+                    : BlockBridge.ownerOf(item.getClass());
             if (owner == null) continue;
             String name = null;
             try {
@@ -673,12 +674,27 @@ public final class ItemBridge {
         }
     }
 
+    /** Whether a constructor of the item's own (mod) class is still running: the item registers itself before it is fully built. */
+    private static boolean inOwnConstructor(Item item) {
+        Class<?> type = item.getClass();
+        try {
+            return STACK.walk(frames -> frames.anyMatch(f -> f.getMethodName().equals("<init>") && f.getDeclaringClass() != Object.class
+                    && !f.getDeclaringClass().getName().startsWith("legacyconnector.") && f.getDeclaringClass().isAssignableFrom(type)));
+        } catch (RuntimeException | LinkageError e) {
+            return false;
+        }
+    }
+
+    private static final StackWalker STACK = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+
     private static List<Integer> discoverMetas(Item item) {
         TreeSet<Integer> metas = new TreeSet<>();
         metas.add(0);
-        if (item.getHasSubtypes() && deferring && !retrying) {
+        if (item.getHasSubtypes() && !retrying && (deferring || inOwnConstructor(item))) {
             // Forge asked for subtypes when the creative tabs were filled, long after the mod's content existed;
-            // some mods' getSubItems read content their preInit has not created yet.
+            // some mods' getSubItems read content their preInit has not created yet. An item registered by its own constructor
+            // lists its subtypes from fields the rest of the constructor fills (Applied Energistics 1.4.7's materials: every
+            // subtype was the first one, so the ingotQuartz tag held the Conversion Matrix, #359).
             discoveryFailed = true;
         } else if (item.getHasSubtypes()) {
             List<Object> list = new ArrayList<>();
@@ -1033,7 +1049,8 @@ public final class ItemBridge {
         nbt.setShort("id", (short) numeric);
         nbt.setByte("Count", (byte) stack.mcc$count());
         nbt.setShort("Damage", (short) stack.getItemDamage());
-        nbt.setString("mcc:item", BuiltInRegistries.ITEM.getKey(stack.mcc$modern().getItem()).toString());
+        // a stack of size 0 keeps its item (its modern stack is empty and names air: read back, the stack was air)
+        nbt.setString("mcc:item", BuiltInRegistries.ITEM.getKey(stack.mcc$displayStack().getItem()).toString());
         String legacyName = nameOf(stack.getItem());
         if (legacyName != null) nbt.setString("mcc:legacy", legacyName);
         if (stack.hasTagCompound()) nbt.setTag("tag", stack.getTagCompound().copy());
@@ -1042,7 +1059,8 @@ public final class ItemBridge {
     public static ItemStack readLegacyNBT(NBTTagCompound nbt) {
         Item item = null;
         if (nbt.hasKey("mcc:legacy")) item = byName(nbt.getString("mcc:legacy"));
-        if (item == null && nbt.hasKey("mcc:item")) {
+        // "minecraft:air": a stack of size 0 written before its item was kept (see writeLegacyNBT); the numeric id still names it
+        if (item == null && nbt.hasKey("mcc:item") && !"minecraft:air".equals(nbt.getString("mcc:item"))) {
             ResourceLocation rl = ResourceLocation.tryParse(nbt.getString("mcc:item"));
             if (rl != null && BuiltInRegistries.ITEM.containsKey(rl)) item = legacyOfModern(org.kylepitcock.legacyconnector.core.host.HostRegistries.get(BuiltInRegistries.ITEM, rl));
         }

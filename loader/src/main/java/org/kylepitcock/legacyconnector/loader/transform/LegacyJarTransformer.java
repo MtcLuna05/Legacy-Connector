@@ -41,7 +41,7 @@ public final class LegacyJarTransformer {
      * Format number written into a translated jar's provenance file. It is NOT part of the cache key and needs no bump when the loader's
      * output changes: the key holds a content hash of the loader build ({@code loader-build-id.txt}), which changes with every loader change.
      */
-    public static final int TRANSFORMER_VERSION = 279;
+    public static final int TRANSFORMER_VERSION = 282;
     /** Names the legacy coremod plugin class of a translated jar. */
     public static final String COREMOD_RESOURCE = "META-INF/legacyconnector-coremod.txt";
 
@@ -511,6 +511,8 @@ public final class LegacyJarTransformer {
         result.notes.addAll(contents.notes);
         int platformCopies = dropPlatformLibraries(classes, other);
         if (platformCopies > 0) result.notes.add("Dropped " + platformCopies + " bundled Mixin class(es) and launcher service file(s) (NeoForge provides Mixin)");
+        int movedServices = relocateInvalidServices(other, remapper::redirectResource);
+        if (movedServices > 0) result.notes.add("Moved " + movedServices + " service file(s) with comma-separated entries (XmlPull style) out of META-INF/services; the JDK's module scanner rejects them");
         notchLocals(classes, remapper, peers);
         result.droppedShimDuplicates = relocateBundled(jar, classes, remapper);
         // another jar's default-package classes (ModLoader mods share a base mod: mod_bspkrsCore) moved into a package of theirs: this jar names them by the old name
@@ -579,6 +581,7 @@ public final class LegacyJarTransformer {
             for (ClassNode node : nodes.values()) org.kylepitcock.legacyconnector.loader.transform.compat.CraftTweakerSidecar1122.apply(node);
         }
         for (ClassNode node : nodes.values()) CustomMainMenuVersionFix.apply(node);
+        if (version == LegacyVersion.V1_12_2) for (ClassNode node : nodes.values()) LegacyMixinConfigs.relaxInjectors(node);
         for (ClassNode node : nodes.values()) {
             // the fix renames a method: refresh the member index the link check reads
             if (org.kylepitcock.legacyconnector.loader.transform.compat.UpdateCheckFix.apply(node) > 0) hierarchy.addLocal(ClassInfo.of(node));
@@ -597,6 +600,7 @@ public final class LegacyJarTransformer {
         if (absent > 0) result.notes.add(absent + " method(s) use mods that are not installed; they throw NoClassDefFoundError if called");
         BetaCombatProvenance.apply(nodes,hierarchy,version,result.notes);
         int buildHeightChecks = 0;
+        int intPools = 0;
         int floorClamps = 0;
         int forwardCalls = 0;
         int bridgeMethods = 0;
@@ -614,6 +618,7 @@ public final class LegacyJarTransformer {
             forwardCalls += ForwardCalls.apply(node, hierarchy, version);
             livingCasts += LivingCasts152.apply(node, hierarchy, version);
             ClassLoaderCasts.apply(node, hierarchy, version);
+            intPools += IntArrayPools.apply(node);
             result.virtualFieldRedirects += ShimLinker.apply(node, hierarchy, result.links, shim.size() == 0 ? null : result.demand);
             buildHeightChecks += BuildHeightRewriter.apply(node, hierarchy, version);
             org.kylepitcock.legacyconnector.loader.transform.compat.BuildCraftChestPairing.apply(node, version);
@@ -633,6 +638,7 @@ public final class LegacyJarTransformer {
         if (bridgeMethods > 0) result.notes.add(bridgeMethods + " bridge method(s)/call(s) from " + version.id() + " method signatures to their " + version.forward().id() + " shape");
         if (forwardCalls > 0) result.notes.add(forwardCalls + " call(s) of " + version.id() + " API now call their " + version.forward().id() + " equivalent");
         if (livingCasts > 0) result.notes.add(livingCasts + " use(s) of members only EntityLiving has (1.5.2 has no EntityLivingBase) now cast to it");
+        if (intPools > 0) result.notes.add(intPools + " shared int array pool(s) (copies of IntCache) hand out new arrays, as world generation uses several threads");
         if (buildHeightChecks > 0) result.notes.add(buildHeightChecks + " hard-coded 0..256 height check(s) on a y coordinate now use the world's build range");
         if (floorClamps > 0) result.notes.add(floorClamps + " tile entity height clamp(s) to 1.7.10's bedrock floor now count from the world's bottom");
 
@@ -693,7 +699,9 @@ public final class LegacyJarTransformer {
         if (jar.coreModClass != null) {
             // The runtime constructs the coremod's plugin (without applying its transformers), as FML did.
             // second line: the Minecraft version of the plugin's jar (plugins check FMLInjectionData.data()[4])
-            outResources.put(COREMOD_RESOURCE, (jar.coreModClass.trim() + "\n" + version.id()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            // under the name the class has in the translated jar: a relocated package moves the plugin too (Rival Rebels beside a modern mod, #338)
+            String plugin = remapper.map(jar.coreModClass.trim().replace('.', '/')).replace('/', '.');
+            outResources.put(COREMOD_RESOURCE, (plugin + "\n" + version.id()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
         if (jar.hasMods()) {
             outResources.put("META-INF/neoforge.mods.toml", ModMetadataGenerator.modsToml(jar));
@@ -800,6 +808,31 @@ public final class LegacyJarTransformer {
      * classes and cannot apply here) and the service registrations that would load them as launcher or Mixin services.
      * References to the dropped classes link to NeoForge's Mixin.
      */
+    /**
+     * A service file whose entries are not one valid class name per line (xpp3's {@code META-INF/services/org.xmlpull.v1.XmlPullParserFactory} holds
+     * {@code org.xmlpull.mxp1.MXParser,org.xmlpull...}, read by the library itself, not by ServiceLoader) stops the module layer with
+     * "Invalid service provider name". It moves to {@code META-INF/legacy-services/} and string literals naming the old path follow.
+     */
+    static int relocateInvalidServices(Map<String, byte[]> other, java.util.function.BiConsumer<String, String> redirect) {
+        int moved = 0;
+        for (var name : new ArrayList<>(other.keySet())) {
+            if (!name.startsWith("META-INF/services/") || name.length() == "META-INF/services/".length()) continue;
+            String text = new String(other.get(name), java.nio.charset.StandardCharsets.UTF_8);
+            boolean bad = false;
+            for (String line : text.split("\\R")) {
+                int hash = line.indexOf('#');
+                String l = (hash >= 0 ? line.substring(0, hash) : line).trim();
+                if (!l.isEmpty() && !l.matches("[\\p{L}\\p{N}_$.]+")) { bad = true; break; }
+            }
+            if (!bad) continue;
+            String to = "META-INF/legacy-services/" + name.substring("META-INF/services/".length());
+            other.put(to, other.remove(name));
+            redirect.accept(name, to);
+            moved++;
+        }
+        return moved;
+    }
+
     static int dropPlatformLibraries(Map<String, byte[]> classes, Map<String, byte[]> other) {
         int dropped = 0;
         for (var it = classes.keySet().iterator(); it.hasNext(); ) {

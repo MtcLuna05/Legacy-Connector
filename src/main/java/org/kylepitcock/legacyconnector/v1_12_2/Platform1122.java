@@ -52,6 +52,7 @@ public final class Platform1122 implements LegacyPlatform {
         org.kylepitcock.legacyconnector.v1_12_2.bridge.WorldSynth1122.register();
         org.kylepitcock.legacyconnector.v1_12_2.bridge.CommonSynth1122.register();
         org.kylepitcock.legacyconnector.v1_12_2.bridge.LegacyBiomeClimate1122.register();
+        org.kylepitcock.legacyconnector.v1_12_2.bridge.Spawns1122.register();
     }
 
     /** The modern server's lifecycle as FML's server events, sent to every 1.12.2 mod's {@code @Mod.EventHandler} methods. */
@@ -524,7 +525,10 @@ public final class Platform1122 implements LegacyPlatform {
                 legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.ForgeRegistries.BIOMES,
                 legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.ForgeRegistries.ENTITIES,
                 legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.ForgeRegistries.VILLAGER_PROFESSIONS,
-                legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.ForgeRegistries.POTION_TYPES);
+                legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.ForgeRegistries.POTION_TYPES,
+                // TerraFirmaCraft reads its serializer back through a holder: without it every one of its animals failed to initialise
+                org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.DATA_SERIALIZERS,
+                org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.RECIPES);
         all.addAll(org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.customRegistries());
         for (var reg : all) {
             Class<?> superType = reg == null ? null : reg.getRegistrySuperType();

@@ -3,6 +3,7 @@ package legacyconnector.v1_20_1;
 import net.neoforged.bus.api.Event;
 import net.neoforged.bus.api.ICancellableEvent;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 
 /** Static replacements for Forge 1.20.1 calls whose meaning changed; the 1.20.1 translator redirects the call sites here ({@code CallRewrites1201}). */
 public final class Compat1201 {
@@ -10,9 +11,28 @@ public final class Compat1201 {
     }
 
     /** Forge's {@code IEventBus.post} returned true when a listener cancelled the event; NeoForge's returns the event. */
+    private static final java.util.Map<String, String> ENUM_RENAMES = java.util.Map.of(
+            "net.minecraft.world.entity.ai.attributes.AttributeModifier$Operation.ADDITION", "ADD_VALUE",
+            "net.minecraft.world.entity.ai.attributes.AttributeModifier$Operation.MULTIPLY_BASE", "ADD_MULTIPLIED_BASE",
+            "net.minecraft.world.entity.ai.attributes.AttributeModifier$Operation.MULTIPLY_TOTAL", "ADD_MULTIPLIED_TOTAL",
+            "net.minecraft.world.entity.EquipmentSlot$Type.ARMOR", "HUMANOID_ARMOR",
+            "net.minecraft.world.level.storage.loot.LootContext$EntityTarget.KILLER", "ATTACKER");
+
+    /** {@code Enum.valueOf(Class, name)} for reflective 1.20.1 mods: follows enum constants renamed in 1.21.1. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public static Enum enumValueOf(Class cls, String name) {
+        String renamed = name == null ? null : ENUM_RENAMES.get(cls.getName() + "." + name);
+        return Enum.valueOf(cls, renamed != null ? renamed : name);
+    }
+
     public static boolean post(IEventBus bus, Event event) {
         bus.post(event);
         return event instanceof ICancellableEvent cancellable && cancellable.isCanceled();
+    }
+
+    /** Forge's SKIP_ENTITY ignores an entity collision; a block hit keeps its normal handling and existing cancellation. */
+    public static void skipProjectileEntityImpact(ProjectileImpactEvent event) {
+        if (event.getRayTraceResult().getType() == net.minecraft.world.phys.HitResult.Type.ENTITY) event.setCanceled(true);
     }
 
     /** 1.20.1's {@code ServerPlayer.awardRecipesByKey(ResourceLocation[])} (unlocks recipes by id) takes a list in 1.21.1. */

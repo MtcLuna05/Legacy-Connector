@@ -370,7 +370,26 @@ public class Legacy1122Block extends net.minecraft.world.level.block.Block imple
                 failure("breakBlock", e);
             }
         }
+        if (keepsTileEntity(state, level, pos, newState)) return;
         super.onRemove(state, level, pos, newState, moving);
+    }
+
+    /**
+     * Forge's TileEntity.shouldRefresh: a tile entity that says so survives the change to another block and is hosted by it. Recreating it lost
+     * what only the tile entity knew (the colour of a mod's repeater placed next to a power source, at its swap to the powered block).
+     */
+    private boolean keepsTileEntity(BlockState state, Level level, BlockPos pos, BlockState newState) {
+        if (newState.is(this) || !state.hasBlockEntity() || !newState.hasBlockEntity()) return false;
+        if (!(level.getBlockEntity(pos) instanceof Legacy1122BlockEntity host) || !host.getType().isValid(newState)) return false;
+        var tile = host.mcc$legacyIfPresent();
+        if (tile == null) return false;
+        try {
+            return !tile.shouldRefresh(world(level), pos(pos), state(state), state(newState));
+        } catch (RuntimeException | LinkageError e) {
+            LegacyCall.failed("onRemove", legacy, e, null);
+            failure("shouldRefresh", e);
+            return false;
+        }
     }
 
     @Override
@@ -1070,12 +1089,26 @@ public class Legacy1122Block extends net.minecraft.world.level.block.Block imple
 
     @Override
     public net.minecraft.world.item.ItemStack getCloneItemStack(LevelReader level, BlockPos pos, BlockState state) {
+        return cloneItemStack(level, pos, state, null, null);
+    }
+
+    /** Forge's pick-block with the player and the hit, which mods read (IC2 Classic's cables check whether the player sneaks). */
+    @Override
+    public net.minecraft.world.item.ItemStack getCloneItemStack(BlockState state, net.minecraft.world.phys.HitResult target, LevelReader level,
+            BlockPos pos, Player player) {
+        return cloneItemStack(level, pos, state, target, player);
+    }
+
+    private net.minecraft.world.item.ItemStack cloneItemStack(LevelReader level, BlockPos pos, BlockState state, net.minecraft.world.phys.HitResult target,
+            Player player) {
         if (pickBlock && level instanceof Level l) {
             try {
+                var at = target != null ? target.getLocation() : net.minecraft.world.phys.Vec3.atCenterOf(pos);
+                var side = target instanceof net.minecraft.world.phys.BlockHitResult b ? legacyconnector.v1_12_2.net.minecraft.util.EnumFacing.mcc$of(b.getDirection())
+                        : legacyconnector.v1_12_2.net.minecraft.util.EnumFacing.UP;
                 var hit = new legacyconnector.v1_12_2.net.minecraft.util.math.RayTraceResult(
-                        new legacyconnector.v1_12_2.net.minecraft.util.math.Vec3d(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5),
-                        legacyconnector.v1_12_2.net.minecraft.util.EnumFacing.UP, pos(pos));
-                var s = legacy.getPickBlock(state(state), hit, world(l), pos(pos), null);
+                        new legacyconnector.v1_12_2.net.minecraft.util.math.Vec3d(at.x, at.y, at.z), side, pos(pos));
+                var s = legacy.getPickBlock(state(state), hit, world(l), pos(pos), player == null ? null : player(player));
                 if (s != null && !s.isEmpty()) return Stacks1122.toModern(s);
             } catch (RuntimeException | LinkageError e) {
                 LegacyCall.failed("getPickBlock", legacy, e, null);

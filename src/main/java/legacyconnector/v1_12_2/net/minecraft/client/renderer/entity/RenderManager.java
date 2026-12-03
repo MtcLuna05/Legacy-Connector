@@ -158,6 +158,12 @@ public class RenderManager {
         return vanilla;
     }
 
+    /** Whether a mod registered a renderer for exactly this class (a vanilla class's renderer replaced by a mod). */
+    public boolean mcc$hasRegistered(Class<?> entityClass) {
+        mcc$loadFactories();
+        return entityClass != null && ((RenderMap) entityRenderMap).raw(entityClass) != null;
+    }
+
     /** The registered renderer of a class or its closest superclass (mods' renderers; vanilla ports are not looked at). */
     @SuppressWarnings("unchecked")
     private <T extends Entity> Render<T> mcc$registered(Class<? extends Entity> entityClass) {
@@ -227,6 +233,8 @@ public class RenderManager {
             m.put(legacyconnector.v1_12_2.net.minecraft.entity.passive.EntityHorse.class, new RenderHorse(this));
             m.put(legacyconnector.v1_12_2.net.minecraft.entity.passive.EntityLlama.class, new RenderLlama(this));
             m.put(legacyconnector.v1_12_2.net.minecraft.entity.boss.EntityWither.class, new RenderWither(this));
+            // a mod arrow subclass nobody registered (Cavern's) went to the client as a plain arrow in 1.12
+            m.put(legacyconnector.v1_12_2.net.minecraft.entity.projectile.EntityTippedArrow.class, new RenderTippedArrow(this));
             m.put(legacyconnector.v1_12_2.net.minecraft.entity.item.EntityItem.class,new RenderEntityItem(this, legacyconnector.v1_12_2.net.minecraft.client.renderer.RenderItem.mcc$instance()));
             // what mods add to these renderers from now on is drawn over the modern entities too (LegacyMobLayer1122)
             for (var r : m.values()) if (r instanceof RenderLivingBase<?> living) living.mcc$markBuiltIn();

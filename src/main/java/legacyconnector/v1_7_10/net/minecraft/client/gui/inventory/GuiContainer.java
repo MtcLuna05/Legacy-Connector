@@ -142,17 +142,68 @@ public abstract class GuiContainer extends GuiScreen {
         mcm.gameMode.handleInventoryMouseClick(inventorySlots.windowId, slotId, button, types[Math.max(0, Math.min(mode, types.length - 1))], mcm.player);
     }
 
+    /** The hosting screen's entry to a GUI's own {@link #handleMouseClick} override (Applied Energistics' terminals send their own packet for a click on a network slot). */
+    public final void mcc$handleMouseClick(legacyconnector.v1_7_10.net.minecraft.inventory.Slot slot, int slotId, int button, int mode) {
+        handleMouseClick(slot, slotId, button, mode);
+    }
+
     /** NEI's public entry to {@link #handleMouseClick} (it clicks slots for its recipe overlay and item delete). */
     public void sendMouseClick(legacyconnector.v1_7_10.net.minecraft.inventory.Slot slot, int slotId, int button, int mode) {
         handleMouseClick(slot, slotId, button, mode);
     }
 
-    /** 1.6.4's name of the slot drawing. */
+    /** 1.4.7 to 1.6.4's name of the slot drawing. */
     protected void drawSlotInventory(legacyconnector.v1_7_10.net.minecraft.inventory.Slot slot) {
-        drawSlot(slot);
+        func_146977_a(slot);
     }
 
+    /** 1.7.10's (SRG) name of the slot drawing. */
+    protected void func_146977_a(legacyconnector.v1_7_10.net.minecraft.inventory.Slot slot) {
+        mcc$drawSlotBase(slot);
+    }
+
+    /**
+     * Not a legacy name of the slot drawing (1.7.10 has only {@code func_146977_a}): kept for callers, but the layer never calls it, because mods
+     * declare their own unrelated {@code drawSlot(Slot)} (Xycraft's GuiGeneric draws a slot's background frame with it; called as the slot
+     * drawing, every item and fluid of its GUIs vanished).
+     */
     protected void drawSlot(legacyconnector.v1_7_10.net.minecraft.inventory.Slot slot) {
+        mcc$drawSlotBase(slot);
+    }
+
+    /**
+     * 1.7.10's slot drawing: the stack through the static {@code itemRender} (item, then its overlay). The hosting screen only calls the
+     * legacy slot drawing for a GUI that overrides it (Applied Energistics swaps {@code itemRender} for its own renderer there, whose
+     * overlay writes "Craft" on the craftable entries of a terminal, and tints invalid slots). A stack the modern slot drawing can show
+     * as is goes back to the host ({@link #mcc$modernSlotDrawer}), which also draws empty slots' background icons and drag previews.
+     */
+    private void mcc$drawSlotBase(legacyconnector.v1_7_10.net.minecraft.inventory.Slot slot) {
+        if (slot == null) return;
+        legacyconnector.v1_7_10.net.minecraft.item.ItemStack stack = slot.getStack();
+        boolean ownRenderer = itemRender != null && itemRender.getClass() != legacyconnector.v1_7_10.net.minecraft.client.renderer.entity.RenderItem.class;
+        boolean modernCanShow = stack == null || !stack.mcc$modern().isEmpty();
+        if (mcc$modernSlotDrawer != null && modernCanShow && !ownRenderer) {
+            mcc$modernSlotDrawer.accept(slot);
+            return;
+        }
+        if (stack == null || itemRender == null) return;
+        var textures = mc == null ? null : mc.getTextureManager();
+        float z = itemRender.zLevel;
+        itemRender.zLevel = 100.0F;
+        try {
+            itemRender.renderItemAndEffectIntoGUI(fontRendererObj, textures, stack, slot.xDisplayPosition, slot.yDisplayPosition);
+            itemRender.renderItemOverlayIntoGUI(fontRendererObj, textures, stack, slot.xDisplayPosition, slot.yDisplayPosition);
+        } finally {
+            itemRender.zLevel = z;
+        }
+    }
+
+    /** Set by the hosting screen: draws a legacy slot the modern way (the matching modern slot's own rendering). */
+    public java.util.function.Consumer<legacyconnector.v1_7_10.net.minecraft.inventory.Slot> mcc$modernSlotDrawer;
+
+    /** The hosting screen's entry to the legacy slot drawing (a GUI's {@code drawSlotInventory} / {@code func_146977_a} override). */
+    public final void mcc$drawSlot(legacyconnector.v1_7_10.net.minecraft.inventory.Slot slot) {
+        drawSlotInventory(slot);
     }
 
     // Members125 batch 3: the accessors NEI's patched GuiContainer of 1.2.5 added
@@ -215,6 +266,19 @@ public abstract class GuiContainer extends GuiScreen {
                 // no settings yet
             }
         }
+    }
+
+    /**
+     * NEI's patched GuiContainer (1.4.7, 1.5.2) added this: a screen overrides it to name what lies under the pointer, and NEI drew the
+     * lines as the tooltip. The hosting screen does that (Xycraft's tank and Fabricator tell a tank's content only here, #327).
+     */
+    public java.util.List handleTooltip(int mouseX, int mouseY, java.util.List currentTip) {
+        return currentTip;
+    }
+
+    /** NEI's other addition: a screen's changes to the tooltip of the stack under the pointer ({@code stack} null over none). */
+    public java.util.List handleItemTooltip(legacyconnector.v1_7_10.net.minecraft.item.ItemStack stack, int mouseX, int mouseY, java.util.List currentTip) {
+        return currentTip;
     }
 
     /** NEI's {@code containerKeyPress(char, key)}: hands a key to the container screen. */

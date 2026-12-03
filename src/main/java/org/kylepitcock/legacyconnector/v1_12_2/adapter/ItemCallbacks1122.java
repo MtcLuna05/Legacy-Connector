@@ -54,6 +54,9 @@ final class ItemCallbacks1122 {
     final boolean entityItemUpdate;
     final boolean sneakBypass;
     final boolean creativeDestroy;
+    final boolean startBreak;
+    final boolean breakReset;
+    final boolean continueUsing;
     private int failures;
 
     ItemCallbacks1122(Item legacy) {
@@ -90,6 +93,9 @@ final class ItemCallbacks1122 {
         entityItemUpdate = o("onEntityItemUpdate", legacyconnector.v1_12_2.net.minecraft.entity.item.EntityItem.class);
         sneakBypass = o("doesSneakBypassUse", S, legacyconnector.v1_12_2.net.minecraft.world.IBlockAccess.class, B, P);
         creativeDestroy = o("canDestroyBlockInCreative", W, B, S, P) || legacy instanceof legacyconnector.v1_12_2.net.minecraft.item.ItemSword;
+        startBreak = o("onBlockStartBreak", S, B, P);
+        breakReset = o("shouldCauseBlockBreakReset", S, S);
+        continueUsing = o("canContinueUsing", S, S);
     }
 
     private boolean o(String name, Class<?>... params) {
@@ -165,9 +171,13 @@ final class ItemCallbacks1122 {
         try {
             var r = legacy.onItemRightClick(world(level), p, hand(hand));
             if (r == null) return InteractionResultHolder.pass(held);
-            net.minecraft.world.item.ItemStack out = r.getResult() instanceof ItemStack s ? Stacks1122.toModernLive(s) : held;
+            net.minecraft.world.item.ItemStack out = held;
+            // the held stack handed back stays the modern stack in the hand (its changes written to it), not a converted copy of it
+            if (r.getResult() instanceof ItemStack s) out = s == p.getHeldItem(hand(hand)) ? player.getItemInHand(hand) : Stacks1122.toModernLive(s);
+            // 1.12 never swung the arm for a successful right click in the air (processRightClick only reset the equip animation); a
+            // modern SUCCESS swings it, and the swing called onEntitySwing: items that switch modes on a swing (Cavern's bow) switched on every shot
             return switch (r.getType()) {
-                case SUCCESS -> InteractionResultHolder.sidedSuccess(out, level.isClientSide);
+                case SUCCESS -> InteractionResultHolder.consume(out);
                 case FAIL -> InteractionResultHolder.fail(out);
                 default -> InteractionResultHolder.pass(out);
             };
@@ -321,6 +331,23 @@ final class ItemCallbacks1122 {
         }
     }
 
+    /**
+     * Forge's {@code Item.onBlockStartBreak(stack, pos, player)}: a player is about to break a block with the item; true cancels the break.
+     * Area tools break their extra blocks here (CoFH hammers and excavators, Thermal's drill and saw).
+     */
+    boolean blockStartBreak(net.minecraft.world.item.ItemStack stack, net.minecraft.core.BlockPos pos, Player player) {
+        EntityPlayer p = player(player);
+        if (p == null) return false;
+        try {
+            return legacy.onBlockStartBreak(Stacks1122.view(stack), new BlockPos(pos.getX(), pos.getY(), pos.getZ()), p);
+        } catch (RuntimeException | LinkageError e) {
+            failure("onBlockStartBreak", e);
+            return false;
+        } finally {
+            Stacks1122.flushViews();
+        }
+    }
+
     /** Forge's {@code Item.onEntitySwing(entity, stack)}: a living entity swings the item (left click in the air, attack); true cancels the swing. */
     boolean entitySwing(net.minecraft.world.item.ItemStack stack, LivingEntity entity) {
         try {
@@ -340,6 +367,24 @@ final class ItemCallbacks1122 {
         } catch (RuntimeException | LinkageError e) {
             failure("shouldCauseReequipAnimation", e);
             return slotChanged || !net.minecraft.world.item.ItemStack.matches(oldStack, newStack);
+        }
+    }
+
+    boolean breakReset(net.minecraft.world.item.ItemStack oldStack, net.minecraft.world.item.ItemStack newStack) {
+        try {
+            return legacy.shouldCauseBlockBreakReset(Stacks1122.fromModern(oldStack), Stacks1122.fromModern(newStack));
+        } catch (RuntimeException | LinkageError e) {
+            failure("shouldCauseBlockBreakReset", e);
+            return !net.minecraft.world.item.ItemStack.isSameItemSameComponents(oldStack, newStack);
+        }
+    }
+
+    boolean continueUsing(net.minecraft.world.item.ItemStack oldStack, net.minecraft.world.item.ItemStack newStack) {
+        try {
+            return legacy.canContinueUsing(Stacks1122.fromModern(oldStack), Stacks1122.fromModern(newStack));
+        } catch (RuntimeException | LinkageError e) {
+            failure("canContinueUsing", e);
+            return net.minecraft.world.item.ItemStack.isSameItem(oldStack, newStack);
         }
     }
 
@@ -456,11 +501,14 @@ final class ItemCallbacks1122 {
     void appendHoverText(net.minecraft.world.item.ItemStack stack, net.minecraft.world.item.Item.TooltipContext context,
             java.util.List<net.minecraft.network.chat.Component> lines, net.minecraft.world.item.TooltipFlag flag) {
         try {
+            // 1.12's getTooltip put the name line first, and mods insert at index 1 (below the name): the list starts with it here too
             java.util.List<String> out = new java.util.ArrayList<>();
+            String name = new String(lines.isEmpty() ? stack.getHoverName().getString() : lines.get(0).getString());
+            out.add(name);
             Level level = context == null ? null : context.level();
             legacy.addInformation(Stacks1122.fromModern(stack), level == null ? null : world(level), out,
                     legacyconnector.v1_12_2.net.minecraft.client.util.ITooltipFlag.mcc$of(flag != null && flag.isAdvanced()));
-            for (String s : out) if (s != null) lines.add(net.minecraft.network.chat.Component.literal(s));
+            for (String s : out) if (s != null && s != name) lines.add(net.minecraft.network.chat.Component.literal(s));
         } catch (RuntimeException | LinkageError e) {
             failure("addInformation", e);
         }

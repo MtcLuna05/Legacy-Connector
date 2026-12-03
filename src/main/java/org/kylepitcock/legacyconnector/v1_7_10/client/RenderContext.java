@@ -99,6 +99,13 @@ public final class RenderContext {
         final Deque<float[]> itemBrightness = new ArrayDeque<>();
         /** The 1.4.7 sprite sheet path last bound by string (null when a texture was bound by location). */
         String sheet;
+        /** 1.4.7: the sheet of the block being captured, which Forge had bound before its renderer ran (see {@link #setDefaultSheet}). */
+        String defaultSheet;
+        /**
+         * Vertices still to be tagged as carrying atlas UVs after an atlas icon's UVs were read (see {@link #noteAtlasUv}). Tagged per vertex, not per
+         * captured quad: the Tessellator emits a block's quads only at draw(), after all its faces read their icons.
+         */
+        int atlasUvLeft;
         /** glBegin/glEnd geometry (GL11's immediate mode). */
         final LegacyVertices immediate = new LegacyVertices();
         /** {@code glPolygonMode(..., GL_LINE)}: filled primitives are drawn as their edges (CustomOreGen's wireframes). */
@@ -391,10 +398,50 @@ public final class RenderContext {
         Capture c = new Capture();
         s.capture = c;
         s.sheet = null;
+        s.defaultSheet = null;
+        s.atlasUvLeft = 0;
         return c;
     }
 
+    /** Set once any capture had a default sheet: until then {@link #noteAtlasUv} costs nothing. */
+    private static volatile boolean defaultSheets;
+
+    /**
+     * Minecraft 1.4.7: the block's own sprite sheet, which Forge bound before the chunk renderer called the block's renderer. A renderer that draws
+     * raw sheet UVs with the Tessellator and binds nothing (Forestry's saplings: the tile of the tree's germling on /gfx/forestry/items/germlings.png)
+     * has its quads mapped onto that sheet's cut tiles; quads whose UVs came from an atlas icon (the shim's RenderBlocks faces) are left alone.
+     */
+    public static void setDefaultSheet(String sheet) {
+        if (sheet != null) defaultSheets = true;
+        st().defaultSheet = sheet;
+    }
+
+    /** An atlas icon's UVs were read (TextureAtlasSprite): the next vertices (one quad) carry atlas UVs. */
+    public static void noteAtlasUv() {
+        if (!defaultSheets) return;
+        State s = st();
+        if (s.capture != null) s.atlasUvLeft = 4;
+    }
+
+    /**
+     * Whether the vertex being added carries atlas UVs (an atlas icon's UVs were read for it), as {@link LegacyVertices} tags it: a block's
+     * quads reach {@link #quad} only when its draw ends, so a per-quad flag read there would see only the last face's reads (Forestry's leaves
+     * kept their texture on the bottom face only, the other faces' atlas UVs were taken as positions in the block's sheet).
+     */
+    static boolean takeAtlasUv() {
+        if (!defaultSheets) return false;
+        State s = st();
+        if (s.atlasUvLeft <= 0) return false;
+        s.atlasUvLeft--;
+        return true;
+    }
+
+    private static boolean atlasUv(double[] v) {
+        return v.length > LegacyVertices.ATLAS_UV && v[LegacyVertices.ATLAS_UV] != 0.0D;
+    }
+
     public static void endCapture() {
+        st().defaultSheet = null;
         st().capture = null;
         end();
     }
@@ -427,7 +474,24 @@ public final class RenderContext {
             case 0x0B46 -> LegacyGlState.FRONT_FACE;
             default -> 0;
         };
-        if (part != 0) s.gl.save(part);
+        if (part == 0) return;
+        if (LegacyGlState.keptByRenderTypes(part)) drawPendingWorldBatch(s);
+        s.gl.save(part);
+    }
+
+    /**
+     * Draws what the world's shared buffer still holds before a real GL state change that render types do not set themselves. A modern
+     * block entity or entity batch stays pending until another render type is asked for; asked for by legacy code (a block highlight's lines
+     * after glDepthMask(false)) it was drawn with that code's state: chests with their own render type lost their depth writes and looked
+     * inside out for as long as a duct attachment was held. Legacy GL drew immediately, so what came before keeps the old state.
+     */
+    private static void drawPendingWorldBatch(State s) {
+        if (!RenderSystem.isOnRenderThread() || gui(s) != null) return;
+        if (s.frames.peek().buffers instanceof MultiBufferSource.BufferSource source) {
+            s.drawBuffer = null;
+            s.lineBuffer = null;
+            source.endLastBatch();
+        }
     }
 
     public static GuiGraphics gui() {
@@ -752,6 +816,31 @@ public final class RenderContext {
     }
 
     /**
+     * A screen's legacy code switched the depth test off (glDisable(GL_DEPTH_TEST)): what it draws next goes over everything drawn before,
+     * items included. The modern GUI fill and text types depth test whatever the GL state says, so those draws need the no-depth type:
+     * Applied Energistics' terminal counts and Forestry's tooltips lay behind the item icons (#359, #382).
+     */
+    public static boolean mcc$guiDepthOff() {
+        State s = st();
+        return gui(s) != null && !s.depthTest;
+    }
+
+    /** gui.fill, over everything already drawn when the legacy code runs without depth testing. */
+    public static void mcc$fill(GuiGraphics gui, int x1, int y1, int x2, int y2, int color) {
+        if (mcc$guiDepthOff()) gui.fill(net.minecraft.client.renderer.RenderType.guiOverlay(), x1, y1, x2, y2, color);
+        else gui.fill(x1, y1, x2, y2, color);
+    }
+
+    /** gui.drawString (same return value), see-through when the legacy code runs without depth testing. */
+    public static int mcc$drawString(GuiGraphics gui, net.minecraft.client.gui.Font font, String text, int x, int y, int argb, boolean shadow) {
+        if (!mcc$guiDepthOff()) return gui.drawString(font, text, x, y, argb, shadow);
+        int end = font.drawInBatch(text, x, y, argb, shadow, gui.pose().last().pose(), gui.bufferSource(),
+                net.minecraft.client.gui.Font.DisplayMode.SEE_THROUGH, 0, net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
+        gui.flush();
+        return end;
+    }
+
+    /**
      * The depth state a legacy screen starts with, as 1.7.10's EntityRenderer handed it to drawScreen: a cleared depth buffer (the held
      * item's depth must not keep the backdrop off it) and the depth test on with GL_LEQUAL and depth writes. Screens rely on it: the
      * achievement-style maps (vanilla's, the Thaumonomicon's) draw the backdrop at z=0, their map tiles behind it at z=-200 with GL_GEQUAL
@@ -912,7 +1001,8 @@ public final class RenderContext {
     public static void setDepthWrite(boolean on) {
         State s = st();
         if (on == s.depthWrite) return;
-        if (gui(s) != null) flushBatch(s);
+        Frame frame = s.frames.peek();
+        if (gui(s) != null || frame != null && frame.exactDepthState) flushBatch(s);
         s.depthWrite = on;
     }
 
@@ -1059,7 +1149,10 @@ public final class RenderContext {
             org.joml.Matrix4f m = p.last().pose();
             int q = capture.add();
             capture.textures[q] = s.texture;
-            capture.sheets[q] = s.sheet;
+            // a quad whose UVs came from an atlas icon is drawn against the atlas whatever sheet is bound by name: mapping its UVs as positions in the
+            // sheet lands on a wrong tile (leaves drawn by renderStandardBlock next to a fruit overlay drawn by tile index of the block's sheet)
+            boolean atlas = defaultSheets && (atlasUv(v0) || atlasUv(v1) || atlasUv(v2) || atlasUv(v3));
+            capture.sheets[q] = atlas ? null : s.sheet != null ? s.sheet : s.defaultSheet;
             // In double: captured positions are absolute block coordinates, made block-relative only when baked. Through a
             // float they were snapped to a float's step, 2 blocks at a Sable / Create Aeronautics plot (~20 million blocks
             // out): ChromatiCraft's crystals came out as skewed triangles and Thaumcraft's jar glass vanished on ships.
@@ -1167,7 +1260,10 @@ public final class RenderContext {
         if (entity) {
             vc.setOverlay(overlay);
             vc.setLight(s.lightmap ? (int) x[6] : LightTexture.FULL_BRIGHT); // lightmap unit off: its brightness was not applied
-            vc.setNormal(last, nx, ny, nz);
+            // GL lighting off in the world: no directional shading (the lit entity shader dimmed Thaumcraft's aspect icons above a node,
+            // #152). A normal straight up, not turned by the pose, takes the full diffuse light; the lightmap above still applies.
+            if (!s.lighting && gui(s) == null) vc.setNormal(0.0F, 1.0F, 0.0F);
+            else vc.setNormal(last, nx, ny, nz);
         }
     }
 

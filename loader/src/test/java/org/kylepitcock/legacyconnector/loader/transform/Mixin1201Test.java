@@ -75,6 +75,39 @@ class Mixin1201Test implements Opcodes {
     }
 
     @Test
+    void unusedShadowOfAGoneMemberDoesNotCostTheMixin() {
+        ClassNode n = mixin("m/RegionMixin", "net/minecraft/server/level/WorldGenRegion");
+        org.objectweb.asm.tree.FieldNode leftOver = new org.objectweb.asm.tree.FieldNode(ACC_PRIVATE, "cache", "Ljava/util/List;", null, null);
+        leftOver.invisibleAnnotations = new ArrayList<>(List.of(new AnnotationNode("Lorg/spongepowered/asm/mixin/Shadow;")));
+        n.fields.add(leftOver);
+        Mixin1201.Stats st = new Mixin1201.Stats();
+        Mixin1201.apply(n, Map.of(), new Mc1201Hierarchy(), Mc1201Tables.get(), st);
+        assertEquals(Set.of(), st.droppedClasses);
+        assertEquals(1, st.unusedShadowsRemoved);
+        assertEquals(0, n.fields.size());
+    }
+
+    @Test
+    void injectorUsingAGoneShadowGoesAloneAndTheOthersStay() {
+        ClassNode n = mixin("m/RegionMixin", "net/minecraft/server/level/WorldGenRegion");
+        org.objectweb.asm.tree.FieldNode gone = new org.objectweb.asm.tree.FieldNode(ACC_PRIVATE, "cache", "Ljava/util/List;", null, null);
+        gone.invisibleAnnotations = new ArrayList<>(List.of(new AnnotationNode("Lorg/spongepowered/asm/mixin/Shadow;")));
+        n.fields.add(gone);
+        MethodNode user = new MethodNode(ACC_PRIVATE, "usesCache", "()V", null, null);
+        inject(user, "Lorg/spongepowered/asm/mixin/injection/Inject;", "getChunk", "Lfoo;bar()V", 1);
+        user.instructions.add(new org.objectweb.asm.tree.VarInsnNode(ALOAD, 0));
+        user.instructions.add(new org.objectweb.asm.tree.FieldInsnNode(GETFIELD, n.name, "cache", "Ljava/util/List;"));
+        MethodNode other = new MethodNode(ACC_PRIVATE, "other", "()V", null, null);
+        n.methods.add(user);
+        n.methods.add(other);
+        Mixin1201.Stats st = new Mixin1201.Stats();
+        Mixin1201.apply(n, Map.of(), new Mc1201Hierarchy(), Mc1201Tables.get(), st);
+        assertEquals(Set.of(), st.droppedClasses);
+        assertEquals(List.of("other"), n.methods.stream().map(m -> m.name).toList());
+        assertEquals(1, st.repair.dropped);
+    }
+
+    @Test
     void mixinWithMissingMinecraftTargetIsDropped() {
         ClassNode gone = mixin("m/GoneMixin", "net/minecraft/world/item/alchemy/PotionUtils");
         ClassNode there = mixin("m/ThereMixin", "net/minecraft/world/item/ItemStack");
@@ -142,6 +175,34 @@ class Mixin1201Test implements Opcodes {
         assertEquals(0, wrap.values.get(5));
         assertEquals("Lnet/minecraft/world/entity/Entity;tick()V", at.values.get(3));
         assertEquals(1, stats.requireRemoved);
+    }
+
+    @Test
+    void chatRenderInjectionKeepsItsOriginalBodyBehindAnAdapter() {
+        String args = "Lnet/minecraft/client/gui/GuiGraphics;III";
+        String callback = "Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;";
+        String original = "(" + args + callback + ")V";
+        String injectType = "Lorg/spongepowered/asm/mixin/injection/Inject;";
+        ClassNode chat = mixin("test/Chat", "net/minecraft/client/gui/components/ChatComponent");
+        ClassNode other = mixin("test/Other", "net/minecraft/client/gui/Gui");
+        for (ClassNode node : List.of(chat, other)) {
+            MethodNode handler = new MethodNode(ACC_PRIVATE, "onRender", original, null, null);
+            node.methods.add(handler);
+            AnnotationNode annotation = inject(handler, injectType, "render", "", 0);
+            ((AnnotationNode) ((List<?>) annotation.values.get(3)).getFirst()).values = List.of("value", "HEAD");
+            Mixin1201.apply(node, Map.of(), new Mc1201Hierarchy(), Mc1201Tables.get(), new Mixin1201.Stats());
+        }
+        // only ChatComponent gets an adapter (the other target is left to the generic injection repair)
+        assertTrue(other.methods.stream().noneMatch(m -> m.name.startsWith("legacyconnector$chat$")));
+        assertEquals(2, chat.methods.size());
+        MethodNode old = chat.methods.getFirst(), adapter = chat.methods.getLast();
+        assertEquals(original, old.desc);
+        assertTrue(old.invisibleAnnotations.isEmpty());
+        assertEquals("(" + args + "Z" + callback + ")V", adapter.desc);
+        assertEquals(List.of("render(" + args + "Z)V"), adapter.invisibleAnnotations.getFirst().values.get(1));
+        var call = (org.objectweb.asm.tree.MethodInsnNode) adapter.instructions.getLast().getPrevious();
+        assertEquals(old.name, call.name);
+        assertEquals(old.desc, call.desc);
     }
 
     @Test

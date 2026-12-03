@@ -231,8 +231,12 @@ public class World implements IBlockAccess {
         int[] s = SHIFT.get();
         if (s[0] == 0 && s[1] == 0) return false;
         if (!(acc() instanceof net.minecraft.server.level.WorldGenRegion region)) return false;
-        boolean ore = state != null && !state.isAir() && region.getBlockState(p).is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD)
+        BlockState current = region.getBlockState(p);
+        boolean ore = state != null && !state.isAir() && current.is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD)
                 && !state.is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD);
+        // a bedrock ore (bedrock replaced by a solid block) belongs to the floor only the shifted pass reaches (#380)
+        if (state != null && !state.isAir() && current.is(net.minecraft.world.level.block.Blocks.BEDROCK)
+                && !state.is(net.minecraft.world.level.block.Blocks.BEDROCK)) ore = true;
         return s[0] != 0 ? !ore : ore;
     }
 
@@ -601,14 +605,18 @@ public class World implements IBlockAccess {
     }
 
     /**
-     * A write of a populator of a mod dimension past its generation region is placed once that chunk is loaded: 1.12 generated the
-     * chunk on the spot (Aether's bronze dungeon spans several chunks). Never applied with neighbour updates, so it cannot wait on
-     * another chunk.
+     * A write of a populator past its generation region is placed once that chunk is loaded: 1.12 generated the chunk on the spot
+     * (Aether's bronze dungeon spans several chunks; overworld generators place templates of cities and ruins wider than the three
+     * chunks a region holds, #339). Never applied with neighbour updates, so it cannot wait on another chunk. The shifted deep-layer
+     * pass defers nothing: it reruns the whole generator lower down and keeps only its ore writes, which cannot be judged here.
      */
     private void deferOutsideRegion(net.minecraft.core.BlockPos p, IBlockState state) {
-        if (!(acc() instanceof net.minecraft.server.level.WorldGenRegion r) || state == null) return;
-        if (org.kylepitcock.legacyconnector.v1_12_2.dimension.Dimensions1122.idOf(r.getLevel().dimension().location()) == null) return;
-        BlockState modernState = StatesBridge1122.toModern(state);
+        if (state == null) return;
+        deferOutsideRegion(p, StatesBridge1122.toModern(state));
+    }
+
+    private void deferOutsideRegion(net.minecraft.core.BlockPos p, BlockState modernState) {
+        if (!(acc() instanceof net.minecraft.server.level.WorldGenRegion r) || shifted()) return;
         if (modernState != null) {
             var outside = OUTSIDE_WRITES.get();
             if (outside == null) OUTSIDE_WRITES.set(outside = new java.util.HashMap<>());
@@ -620,7 +628,11 @@ public class World implements IBlockAccess {
     /** Places a modern state (vanilla template blocks keep their properties this way), with the same rules as {@link #setBlockState}. */
     public boolean mcc$setModernState(BlockPos pos, BlockState modernState, int flags) {
         var p = modern(pos);
-        if (outsideRegion(p) || isOutsideBuildHeight(pos)) return false;
+        if (isOutsideBuildHeight(pos)) return false;
+        if (outsideRegion(p)) {
+            deferOutsideRegion(p, modernState); // vanilla blocks of a template spill past the region like mod blocks
+            return false;
+        }
         if (refusedByOrePartition(p, modernState)) return false;
         if (acc() instanceof net.minecraft.server.level.WorldGenRegion region) {
             boolean placed = region.setBlock(p, modernState, flags & ~1);
@@ -1319,13 +1331,12 @@ public class World implements IBlockAccess {
     }
 
     /**
-     * A populator of a mod dimension that placed a block past its generation region (deferred, see {@link #deferOutsideRegion}) and
+     * A populator that placed a block past its generation region (deferred, see {@link #deferOutsideRegion}) and
      * then fills its tile entity (Aether's bronze dungeon chests) gets a stand-in made by the block; when the block is placed, the
      * stand-in's data is loaded into the real tile entity.
      */
     private TileEntity deferredTile(net.minecraft.core.BlockPos p, BlockPos pos) {
-        if (!(acc() instanceof net.minecraft.server.level.WorldGenRegion r)) return null;
-        if (org.kylepitcock.legacyconnector.v1_12_2.dimension.Dimensions1122.idOf(r.getLevel().dimension().location()) == null) return null;
+        if (!(acc() instanceof net.minecraft.server.level.WorldGenRegion r) || shifted()) return null;
         Object tile = org.kylepitcock.legacyconnector.v1_7_10.bridge.DeferredGenWrites.tile(r.getLevel(), p, modernState -> {
             try {
                 IBlockState state = StatesBridge1122.toLegacy(modernState);

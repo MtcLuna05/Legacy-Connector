@@ -52,10 +52,37 @@ public final class VanillaBlockRenderers {
                 () -> "vanilla render type " + renderType + " has no handler and no mod renderer: drawn as a cube");
     }
 
-    /** The built-in handler for a block: its render type's, or the standard renderer for cubes whose icons depend on the world. */
+    /**
+     * The built-in handler for a block: its render type's, or the standard renderer for cubes whose icons or bounds depend on the world.
+     */
     public static ISimpleBlockRenderingHandler forBlock(Block block, int renderType) {
-        if (renderType == 0 && worldIcons(block)) return STANDARD;
+        if (renderType == 0 && (worldIcons(block) || worldBounds(block))) return STANDARD;
         return forRenderType(renderType);
+    }
+
+    /**
+     * Whether a non-cube block of render type 0 takes its box from {@code setBlockBoundsBasedOnState(world, x, y, z)} (overridden by a mod
+     * class, or a portal: 1.5.2's portal and its mod copies turn the thin slab by the neighbouring portal blocks). 1.7.10 asked it before
+     * drawing every block; one static model of the block's bounds showed a full block instead.
+     */
+    static boolean worldBounds(Block block) {
+        try {
+            if (block.renderAsNormalBlock()) return false;
+        } catch (RuntimeException | LinkageError e) {
+            return false;
+        }
+        if (block instanceof legacyconnector.v1_7_10.net.minecraft.block.BlockPortal) return true;
+        for (Class<?> c = block.getClass(); c != null && c != Block.class; c = c.getSuperclass()) {
+            if (c.getName().startsWith("legacyconnector.")) continue;
+            try {
+                c.getDeclaredMethod("setBlockBoundsBasedOnState", IBlockAccess.class, int.class, int.class, int.class);
+                return true;
+            } catch (NoSuchMethodException ignored) {
+            } catch (LinkageError e) {
+                return false;
+            }
+        }
+        return false;
     }
 
     /**
@@ -84,7 +111,14 @@ public final class VanillaBlockRenderers {
 
         @Override
         public boolean renderWorldBlock(IBlockAccess world, int x, int y, int z, Block block, int modelId, RenderBlocks renderer) {
-            return renderer.renderStandardBlock(block, x, y, z);
+            // RenderBlocks.renderBlockByRenderType: the block's box at this position first
+            try {
+                block.setBlockBoundsBasedOnState(world, x, y, z);
+                renderer.setRenderBoundsFromBlock(block);
+                return renderer.renderStandardBlock(block, x, y, z);
+            } finally {
+                renderer.setRenderBounds(0.0D, 0.0D, 0.0D, 1.0D, 1.0D, 1.0D);
+            }
         }
 
         @Override
@@ -202,6 +236,41 @@ public final class VanillaBlockRenderers {
         }
     };
 
+    /**
+     * Walls (render type 32, RenderBlocks.renderBlockWall): a post with arms towards the neighbours canConnectWallTo accepts, a plain low wall
+     * between two of them. A mod's BlockWall (ExtrabiomesXL's red cobblestone wall, #357) was a full cube. The item is the static
+     * wall_inventory model (Assets1710.model).
+     */
+    private static final ISimpleBlockRenderingHandler WALL = new ISimpleBlockRenderingHandler() {
+        @Override
+        public void renderInventoryBlock(Block block, int metadata, int modelId, RenderBlocks renderer) {
+        }
+
+        @Override
+        public boolean renderWorldBlock(IBlockAccess world, int x, int y, int z, Block block, int modelId, RenderBlocks renderer) {
+            if (!(block instanceof legacyconnector.v1_7_10.net.minecraft.block.BlockWall wall)) return renderer.renderStandardBlock(block, x, y, z);
+            Tessellator t = Tessellator.mcc$get$instance();
+            long saved = t.mcc$colorState();
+            t.mcc$setColorState(-1L);
+            try {
+                return renderer.renderBlockWall(wall, x, y, z);
+            } finally {
+                renderer.setRenderBounds(0.0D, 0.0D, 0.0D, 1.0D, 1.0D, 1.0D);
+                t.mcc$setColorState(saved);
+            }
+        }
+
+        @Override
+        public boolean shouldRender3DInInventory(int modelId) {
+            return false;
+        }
+
+        @Override
+        public int getRenderId() {
+            return 32;
+        }
+    };
+
     private static boolean connects(Block block, IBlockAccess world, int x, int y, int z, ForgeDirection direction) {
         try {
             if (block instanceof BlockPane pane) return pane.canPaneConnectTo(world, x, y, z, direction);
@@ -230,6 +299,51 @@ public final class VanillaBlockRenderers {
         }
     }
 
-    /** Render type to built-in handler: doors (7), panes and stained glass panes (18, 41). Port a new type by adding it here. */
-    private static final java.util.Map<Integer, ISimpleBlockRenderingHandler> HANDLERS = java.util.Map.of(7, DOOR, 18, PANE, 41, PANE);
+    /**
+     * A vanilla render type whose shape RenderBlocks.renderBlockByRenderType already draws (torches, ladders, rails, levers, cacti, beds,
+     * vines, stems, fence gates, lily pads, logs): the block's bounds first, then 1.7.10's own dispatcher. A block whose class does not
+     * fit the type it claims is drawn as a cube by the dispatcher itself.
+     */
+    private static final class ByType implements ISimpleBlockRenderingHandler {
+        private final int id;
+
+        ByType(int id) {
+            this.id = id;
+        }
+
+        @Override
+        public void renderInventoryBlock(Block block, int metadata, int modelId, RenderBlocks renderer) {
+        }
+
+        @Override
+        public boolean renderWorldBlock(IBlockAccess world, int x, int y, int z, Block block, int modelId, RenderBlocks renderer) {
+            Tessellator t = Tessellator.mcc$get$instance();
+            long saved = t.mcc$colorState();
+            t.mcc$setColorState(-1L);
+            try {
+                return renderer.renderBlockByRenderType(block, x, y, z);
+            } finally {
+                renderer.setRenderBounds(0.0D, 0.0D, 0.0D, 1.0D, 1.0D, 1.0D);
+                t.mcc$setColorState(saved);
+            }
+        }
+
+        @Override
+        public boolean shouldRender3DInInventory(int modelId) {
+            return false;
+        }
+
+        @Override
+        public int getRenderId() {
+            return id;
+        }
+    }
+
+    /** Render type to built-in handler: doors (7), panes and stained glass panes (18, 41), walls (32), and the shapes of {@link ByType}. Port a new type by adding it here. */
+    private static final java.util.Map<Integer, ISimpleBlockRenderingHandler> HANDLERS = java.util.Map.ofEntries(
+            java.util.Map.entry(7, DOOR), java.util.Map.entry(18, PANE), java.util.Map.entry(41, PANE), java.util.Map.entry(32, WALL),
+            java.util.Map.entry(2, new ByType(2)), java.util.Map.entry(8, new ByType(8)), java.util.Map.entry(9, new ByType(9)),
+            java.util.Map.entry(12, new ByType(12)), java.util.Map.entry(13, new ByType(13)), java.util.Map.entry(14, new ByType(14)),
+            java.util.Map.entry(19, new ByType(19)), java.util.Map.entry(20, new ByType(20)), java.util.Map.entry(21, new ByType(21)),
+            java.util.Map.entry(23, new ByType(23)), java.util.Map.entry(31, new ByType(31)));
 }

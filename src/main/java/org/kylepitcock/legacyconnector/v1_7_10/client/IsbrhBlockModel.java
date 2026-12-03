@@ -266,6 +266,7 @@ public class IsbrhBlockModel extends BakedModelWrapper<BakedModel> {
             BlockAccessView shifted = ox != 0 || oz != 0 ? BlockAccessView.shifted(level, ox, oz) : null;
             if (shifted != null) access = shifted;
             else ox = oz = 0;
+            if (builtIn == null) RenderContext.setDefaultSheet(ownSheet147(block));
             handler.renderWorldBlock(access, pos.getX() - ox, pos.getY(), pos.getZ() - oz, block, currentRenderId(), new RenderBlocks(access));
         } catch (RuntimeException | LinkageError e) {
             if (FAILED.add(block.getClass().getName())) {
@@ -283,6 +284,18 @@ public class IsbrhBlockModel extends BakedModelWrapper<BakedModel> {
             }
         }
         return IsbrhQuads.bake(capture, pos.getX() - ox, pos.getY(), pos.getZ() - oz, getParticleIcon(ModelData.EMPTY));
+    }
+
+    /** The 1.4.7 sprite sheet a block names ({@code getTextureFile}) when the pack cut it into tiles, else null (every later version). */
+    private static String ownSheet147(Block block) {
+        try {
+            String own = block.getTextureFile();
+            // a block that never named a sheet reads the default /terrain.png: 1.7.10 blocks have no sheet, their quads carry atlas UVs
+            if (!block.mcc$hasTextureFile() && "/terrain.png".equals(own)) return null;
+            return own != null && org.kylepitcock.legacyconnector.v1_6_4.bridge.SpriteSheets147.isCutSheet(own) ? own : null;
+        } catch (RuntimeException | LinkageError e) {
+            return null;
+        }
     }
 
     /**
