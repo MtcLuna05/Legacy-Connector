@@ -115,6 +115,14 @@ public abstract class MobSpawnerBaseLogic {
         return w == null ? null : w.mcc$level();
     }
 
+    /** Modern block spawner updates may synchronously load chunks. During generation, and off the server thread,
+     * load the spawner's state without a level so those updates cannot wait on the chunk being generated. */
+    private net.minecraft.world.level.Level mcc$spawnerLevel() {
+        World world = getSpawnerWorld();
+        if (world == null || !(world.mcc$access() instanceof net.minecraft.world.level.Level level)) return null;
+        return level instanceof net.minecraft.server.level.ServerLevel server && !server.getServer().isSameThread() ? null : level;
+    }
+
     private net.minecraft.core.BlockPos mcc$pos() {
         BlockPos p = getSpawnerPosition();
         return p == null ? net.minecraft.core.BlockPos.ZERO : new net.minecraft.core.BlockPos(p.getX(), p.getY(), p.getZ());
@@ -131,11 +139,8 @@ public abstract class MobSpawnerBaseLogic {
         spawnData.getNbt().setString("id", id.toString());
         var type = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(id.mcc$modern());
         if (type.isPresent()) {
-            var level = mcc$level();
-            // off the server thread (a structure placed during chunk generation) the modern spawner must not read the level: its block
-            // update asks the real level for a chunk that is still being generated, and the generator waits for itself (Atum's tombs)
-            var spawnerLevel = level instanceof net.minecraft.server.level.ServerLevel server && !server.getServer().isSameThread() ? null : level;
-            mcc$spawner.setEntityId(type.get(), spawnerLevel, level == null ? net.minecraft.util.RandomSource.create() : level.getRandom(), mcc$pos());
+            var level = mcc$spawnerLevel();
+            mcc$spawner.setEntityId(type.get(), level, level == null ? net.minecraft.util.RandomSource.create() : level.getRandom(), mcc$pos());
         }
         cachedEntity = null;
     }
@@ -171,7 +176,7 @@ public abstract class MobSpawnerBaseLogic {
     }
 
     public void readFromNBT(NBTTagCompound nbt) {
-        mcc$spawner.load(mcc$level(), mcc$pos(), nbt.mcc$modern());
+        mcc$spawner.load(mcc$spawnerLevel(), mcc$pos(), nbt.mcc$modern());
         if (nbt.hasKey("SpawnData", 10)) spawnData = new WeightedSpawnerEntity(1, nbt.getCompoundTag("SpawnData"));
         potentialSpawns.clear();
         if (nbt.hasKey("SpawnPotentials", 9)) {
