@@ -123,6 +123,7 @@
     "CollisionContextOfNullMixin"
   ],
   "client": [
+    "ItemColorsAccess",
     "InventoryScreenLegacyLayoutMixin",
     "BetaEntityShadowMixin",
     "Am2CameraPositionMixin",
