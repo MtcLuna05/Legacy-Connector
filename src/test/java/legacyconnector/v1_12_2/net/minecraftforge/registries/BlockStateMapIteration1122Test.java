@@ -41,6 +41,7 @@ class BlockStateMapIteration1122Test {
         Registries1122.BLOCKS.registerVanilla(block);
         try {
             var gameData = GameData.getBlockStateIDMap();
+            assertSame(Block.BLOCK_STATE_IDS, gameData);
             List<IBlockState> all = new ArrayList<>();
             gameData.forEach(all::add);
             List<IBlockState> ours = all.stream().filter(s -> s.getBlock() == block).toList();
@@ -49,8 +50,9 @@ class BlockStateMapIteration1122Test {
                 IBlockState state = block.getStateFromMeta(meta);
                 assertTrue(ours.contains(state));
                 assertSame(state, gameData.getByValue(gameData.get(state)));
+                assertEquals((Block.getIdFromBlock(block) << 4) | meta, gameData.get(state));
+                assertEquals(Block.getIdFromBlock(block) + (meta << 12), Block.getStateId(state));
             }
-            assertEquals(all.size(), gameData.size());
             assertEquals(all, java.util.stream.StreamSupport.stream(Block.BLOCK_STATE_IDS.spliterator(), false).toList());
             var snapshot = gameData.iterator();
             Registries1122.BLOCKS.remove(name);
@@ -62,4 +64,62 @@ class BlockStateMapIteration1122Test {
             Registries1122.BLOCKS.remove(name);
         }
     }
+    private static final PropertyInteger SPARSE = PropertyInteger.create("sparse", 0, 1);
+    private static final legacyconnector.v1_12_2.net.minecraft.block.properties.PropertyBool FLAG =
+            legacyconnector.v1_12_2.net.minecraft.block.properties.PropertyBool.create("flag");
+
+    private static class CollidingBlock extends Block {
+        CollidingBlock() { super(Material.ROCK); }
+        @Override public BlockStateContainer createBlockState() { return new BlockStateContainer(this, SPARSE, FLAG); }
+        @Override public int getMetaFromState(IBlockState state) { return state.getValue(SPARSE) * 2; }
+        @Override public IBlockState getStateFromMeta(int meta) {
+            return getDefaultState().withProperty(SPARSE, meta / 2).withProperty(FLAG, false);
+        }
+    }
+
+    @Test
+    void sparseIdsAndStatesSharingMetadataHaveForgeMapSemantics() {
+        var block = new CollidingBlock();
+        var name = new ResourceLocation("test", "colliding_state_map");
+        block.setRegistryName(name);
+        int before = Block.BLOCK_STATE_IDS.size();
+        Registries1122.BLOCKS.registerVanilla(block);
+        try {
+            var map = GameData.getBlockStateIDMap();
+            int base = Block.getIdFromBlock(block) << 4;
+            assertEquals(before + 4, map.size());
+            for (int meta : new int[] {0, 2}) {
+                IBlockState canonical = block.getStateFromMeta(meta);
+                IBlockState alternate = canonical.withProperty(FLAG, true);
+                assertEquals(base | meta, map.get(canonical));
+                assertEquals(base | meta, map.get(alternate));
+                assertSame(canonical, map.getByValue(base | meta));
+            }
+            assertNull(map.getByValue(base | 1));
+            assertEquals(2, java.util.stream.StreamSupport.stream(map.spliterator(), false).filter(s -> s.getBlock() == block).count());
+        } finally {
+            Registries1122.BLOCKS.remove(name);
+        }
+    }
+
+    @Test
+    void explicitPutUpdatesIdentityAndNumericSlots() {
+        var block = new FourStateBlock();
+        var first = block.getStateFromMeta(0);
+        var second = block.getStateFromMeta(1);
+        var map = new BlockStateIdMap1122();
+        int before = map.size();
+        map.put(first, 1234567);
+        map.put(second, 1234567);
+        assertEquals(before + 2, map.size());
+        assertEquals(1234567, map.get(first));
+        assertEquals(1234567, map.get(second));
+        assertSame(second, map.getByValue(1234567));
+        assertThrows(UnsupportedOperationException.class, () -> {
+            var iterator = map.iterator();
+            iterator.next();
+            iterator.remove();
+        });
+    }
+
 }
