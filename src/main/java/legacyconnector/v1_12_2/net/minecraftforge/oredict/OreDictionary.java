@@ -135,14 +135,15 @@ public class OreDictionary {
     public static void registerOre(String name, ItemStack ore) {
         if (ore == null || ore.isEmpty()) return;
         int id = getOreID(name);
+        ItemStack stored;
         synchronized (OreDictionary.class) {
             removeMigrated(name, id);
             for (ItemStack have : idToStack.get(id)) if (ItemStack.areItemsEqual(have, ore)) return;
-            ItemStack stored = ore.copy();
+            stored = ore.copy();
             indexStack(id, stored);
             idToStack.get(id).add(stored);
         }
-        MinecraftForge.EVENT_BUS.post(new OreRegisterEvent(name, ore));
+        MinecraftForge.EVENT_BUS.post(new OreRegisterEvent(name, stored));
     }
 
     /** Adds a synthetic migration fallback and indexes it like a normal OreDict member. */
