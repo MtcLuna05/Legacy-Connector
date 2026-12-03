@@ -1,20 +1,15 @@
 package org.kylepitcock.legacyconnector.v1_12_2.bridge;
 
-import java.util.function.Consumer;
-import legacyconnector.v1_12_2.net.minecraftforge.event.RegistryEvent;
-import legacyconnector.v1_12_2.net.minecraftforge.fml.common.eventhandler.Event;
-
-/** Posts the registry events of the registries typed at runtime. */
+/** Initializes vanilla entries used by the legacy registries. */
 public final class Registries1122R {
     private Registries1122R() {}
 
-    /** The vanilla potion types as entries of the registry (idempotent); the event of the registry still goes out later. */
+    /** The vanilla potion types as entries of the registry (idempotent). */
     public static void registerVanillaPotionTypes() {
         Vanilla1122.registerPotionTypes(Registries1122.POTION_TYPES.getRegistrySuperType());
     }
 
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    public static void postSynthesized(Consumer<Event> post) {
+    public static void initializeVanillaConstants() {
         // the vanilla effects and enchantments become registry entries when their constant classes load
         for (String c : new String[] {"legacyconnector.v1_12_2.net.minecraft.init.MobEffects", "legacyconnector.v1_12_2.net.minecraft.init.Enchantments"}) {
             try {
@@ -22,13 +17,6 @@ public final class Registries1122R {
             } catch (ClassNotFoundException | LinkageError e) {
                 // the constants stay unregistered
             }
-        }
-        Vanilla1122.registerPotionTypes(Registries1122.POTION_TYPES.getRegistrySuperType());
-        // the vanilla professions and careers, so handlers of the event and later code find them by name
-        legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.VillagerRegistry.mcc$registerVanilla();
-        for (Registries1122.Reg reg : new Registries1122.Reg[] {Registries1122.POTION_TYPES, Registries1122.VILLAGER_PROFESSIONS}) {
-            if (reg.getRegistrySuperType() == null) continue;
-            post.accept(new RegistryEvent.Register(reg));
         }
     }
 }

@@ -454,35 +454,32 @@ public final class Platform1122 implements LegacyPlatform {
         injectObjectHolders(); // later registry events (recipes) read the holders
         // Native replacements need to be present before recipe registry events and legacy postInit callbacks query OreDict.
         org.kylepitcock.legacyconnector.v1_12_2.bridge.OreDictionaryMigrations1122.bindItems();
-        // Forge 1.12 posted the other registries sorted by name and filled the object holders after each one: Vampirism's skills
-        // (vampirism:skills) are built from the actions registered before them (vampirism:actions) through holder fields; and a
-        // mod registry named before "minecraft:" (bloodmagic:blood_orbs) is complete before the recipes event reads its holders
-        var customs = new java.util.ArrayList<>(org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.customRegistries());
-        customs.sort(java.util.Comparator.comparing(r -> {
-            var name = org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.customName(r);
-            return name == null ? "~" : name.toString().toLowerCase(java.util.Locale.ROOT);
+        // Vanilla constants must exist before handlers for the corresponding registries run.
+        org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122R.initializeVanillaConstants();
+        var events = new java.util.ArrayList<RegistryEventOrder1122.Named>();
+        addRegistryEvent(events, "minecraft:biomes", org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.BIOMES);
+        addRegistryEvent(events, "minecraft:dataserializers", org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.DATA_SERIALIZERS);
+        addRegistryEvent(events, "minecraft:enchantments", org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.ENCHANTMENTS);
+        addRegistryEvent(events, "minecraft:entities", org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.ENTITIES);
+        addRegistryEvent(events, "minecraft:potions", org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.POTIONS);
+        events.add(new RegistryEventOrder1122.Named("minecraft:potiontypes", () -> {
+            org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122R.registerVanillaPotionTypes();
+            postBuiltin(org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.POTION_TYPES);
         }));
-        java.util.List<org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.Reg<?>> early = new java.util.ArrayList<>();
-        java.util.List<org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.Reg<?>> late = new java.util.ArrayList<>();
-        for (var custom : customs) {
+        events.add(new RegistryEventOrder1122.Named("minecraft:recipes", () -> {
+            postBuiltin(org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.RECIPES);
+            org.kylepitcock.legacyconnector.v1_12_2.bridge.JsonRecipes1122.load();
+        }));
+        addRegistryEvent(events, "minecraft:soundevents", org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.SOUND_EVENTS);
+        events.add(new RegistryEventOrder1122.Named("minecraft:villagerprofessions", () -> {
+            legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.VillagerRegistry.mcc$registerVanilla();
+            postBuiltin(org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.VILLAGER_PROFESSIONS);
+        }));
+        for (var custom : org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.customRegistries()) {
             var name = org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.customName(custom);
-            (name != null && name.toString().toLowerCase(java.util.Locale.ROOT).compareTo("minecraft:") < 0 ? early : late).add(custom);
+            events.add(new RegistryEventOrder1122.Named(name == null ? null : name.toString(), () -> postCustom(custom)));
         }
-        for (var custom : early) postCustom(custom);
-        post(new legacyconnector.v1_12_2.net.minecraftforge.event.RegistryEvent.Register<>(org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.SOUND_EVENTS));
-        post(new legacyconnector.v1_12_2.net.minecraftforge.event.RegistryEvent.Register<>(org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.POTIONS));
-        post(new legacyconnector.v1_12_2.net.minecraftforge.event.RegistryEvent.Register<>(org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.ENCHANTMENTS));
-        post(new legacyconnector.v1_12_2.net.minecraftforge.event.RegistryEvent.Register<>(org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.RECIPES));
-        // vanilla potion types are registry entries before any mod code runs (JSON recipe ingredients and constants name them)
-        org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122R.registerVanillaPotionTypes();
-        org.kylepitcock.legacyconnector.v1_12_2.bridge.JsonRecipes1122.load(); // Forge then loaded each mod's assets/<mod>/recipes JSON
-        post(new legacyconnector.v1_12_2.net.minecraftforge.event.RegistryEvent.Register<>(org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.BIOMES));
-        post(new legacyconnector.v1_12_2.net.minecraftforge.event.RegistryEvent.Register<>(org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.ENTITIES));
-        post(new legacyconnector.v1_12_2.net.minecraftforge.event.RegistryEvent.Register<>(org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.DATA_SERIALIZERS));
-        injectObjectHolders();
-        // registries typed by classes only the synthesizer has; the events go out once the type is known
-        org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122R.postSynthesized(Platform1122::post);
-        for (var custom : late) postCustom(custom);
+        RegistryEventOrder1122.dispatch(events, Platform1122::injectObjectHolders);
         if (FMLEnvironment.dist.isClient()) {
             post(new legacyconnector.v1_12_2.net.minecraftforge.client.event.ModelRegistryEvent());
             org.kylepitcock.legacyconnector.v1_12_2.client.Client1122.earlyStitchPre();
@@ -490,6 +487,18 @@ public final class Platform1122 implements LegacyPlatform {
         MISSING_HOLDERS.clear();
         injectObjectHolders();
         if (!MISSING_HOLDERS.isEmpty()) LOG.warn("Object holders with nothing registered under their name: {}", MISSING_HOLDERS);
+    }
+
+    private static void addRegistryEvent(java.util.List<RegistryEventOrder1122.Named> events, String name,
+            org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.Reg<?> registry) {
+        events.add(new RegistryEventOrder1122.Named(name, () -> postBuiltin(registry)));
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static void postBuiltin(org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.Reg<?> registry) {
+        if (registry.getRegistrySuperType() != null) {
+            post(new legacyconnector.v1_12_2.net.minecraftforge.event.RegistryEvent.Register(registry));
+        }
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
