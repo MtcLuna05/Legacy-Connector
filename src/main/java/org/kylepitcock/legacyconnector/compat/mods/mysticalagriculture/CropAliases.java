@@ -8,6 +8,8 @@ import legacyconnector.v1_12_2.net.minecraft.item.Item;
 import legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.neoforged.fml.ModList;
+import org.kylepitcock.legacyconnector.core.LegacyConfig;
+import org.kylepitcock.legacyconnector.core.LegacyMods;
 import org.kylepitcock.legacyconnector.v1_12_2.bridge.ItemBridge1122;
 import org.kylepitcock.legacyconnector.v1_12_2.bridge.Vanilla1122;
 
@@ -21,7 +23,9 @@ public final class CropAliases {
 
     public static Object lookup(ResourceLocation id, Class<?> type) {
         if (!BASE.equals(id.getNamespace()) && !ADDON.equals(id.getNamespace())) return null;
-        if (!ModList.get().isLoaded(ADDON) || !ModList.get().isLoaded(BASE)) return null;
+        // Hosted 1.12 mods also appear in NeoForge's ModList. The native crop API and these
+        // aliases must only be used when both selected containers are native providers.
+        if (!LegacyConfig.bridgeEnabled("crops1122") || !nativeProvider(ADDON) || !nativeProvider(BASE)) return null;
         String path = id.getPath();
         if (BASE.equals(id.getNamespace())) return path.equals("crafting") && type == Item.class ? Items.CRAFTING : null;
         if (path.equals("storage")) return type == Item.class ? Items.STORAGE : StorageBlockHolder.INSTANCE;
@@ -47,6 +51,18 @@ public final class CropAliases {
             case "_essence" -> Vanilla1122.itemForModern(crop.getEssenceItem());
             default -> null;
         };
+    }
+
+    private static boolean nativeProvider(String modId) {
+        var candidate = ModList.get().getModContainerById(modId).orElse(null);
+        return isNativeProvider(candidate, LegacyMods.all().stream().map(record -> record.container).toList());
+    }
+
+    /** Containers of translated legacy mods are NeoForge containers too; mod ID presence alone is insufficient. */
+    static boolean isNativeProvider(Object candidate, Iterable<?> legacyContainers) {
+        if (candidate == null) return false;
+        for (Object legacy : legacyContainers) if (candidate == legacy) return false;
+        return true;
     }
 
     private static class VariantItem extends Item implements ItemBridge1122.NativeItemWithVariants {
