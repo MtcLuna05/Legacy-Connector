@@ -122,4 +122,113 @@ class BlockStateMapIteration1122Test {
         });
     }
 
+    @Test
+    void localPalettesUseForgeRegistryIdsOnTheWire() {
+        var block = new FourStateBlock();
+        var name = new ResourceLocation("test", "palette_wire_ids");
+        block.setRegistryName(name);
+        Registries1122.BLOCKS.registerVanilla(block);
+        try {
+            var state = block.getStateFromMeta(2);
+            int forgeId = (Block.getIdFromBlock(block) << 4) | 2;
+            assertNotEquals(Block.getStateId(state), forgeId);
+            for (var palette : List.<legacyconnector.v1_12_2.net.minecraft.world.chunk.IBlockStatePalette>of(
+                    new legacyconnector.v1_12_2.net.minecraft.world.chunk.BlockStatePaletteLinear(4, (bits, value) -> 0),
+                    new legacyconnector.v1_12_2.net.minecraft.world.chunk.BlockStatePaletteHashMap(5, (bits, value) -> 0))) {
+                palette.idFor(state);
+                var wire = new legacyconnector.v1_12_2.net.minecraft.network.PacketBuffer(io.netty.buffer.Unpooled.buffer());
+                try {
+                    palette.write(wire);
+                    assertEquals(1 + legacyconnector.v1_12_2.net.minecraft.network.PacketBuffer.getVarIntSize(forgeId), palette.getSerializedSize());
+                    assertEquals(palette.getSerializedSize(), wire.readableBytes());
+                    assertEquals(1, wire.readVarInt());
+                    assertEquals(forgeId, wire.readVarInt());
+                    assertFalse(wire.isReadable());
+                    wire.clear();
+                    wire.writeVarInt(1);
+                    wire.writeVarInt(forgeId);
+                    palette.read(wire);
+                    assertSame(state, palette.getBlockState(0));
+                } finally { wire.release(); }
+            }
+        } finally { Registries1122.BLOCKS.remove(name); }
+    }
+
+    private static final PropertyInteger VARIANT = PropertyInteger.create("variant", 0, 15);
+    private static final PropertyInteger EXTRA = PropertyInteger.create("extra", 0, 15);
+    private static class ManyStateBlock extends Block {
+        ManyStateBlock() { super(Material.ROCK); }
+        @Override public BlockStateContainer createBlockState() { return new BlockStateContainer(this, VARIANT, EXTRA, FLAG); }
+        @Override public int getMetaFromState(IBlockState state) { return state.getValue(VARIANT); }
+        @Override public IBlockState getStateFromMeta(int meta) { return getDefaultState().withProperty(VARIANT, meta); }
+    }
+
+    @Test
+    void globalPaletteKeepsNineBitDiscriminatorWithCollidingStates() {
+        var block = new ManyStateBlock();
+        var name = new ResourceLocation("test", "global_palette_collisions");
+        block.setRegistryName(name);
+        Registries1122.BLOCKS.registerVanilla(block);
+        try {
+            var section = new legacyconnector.v1_12_2.net.minecraft.world.chunk.BlockStateContainer();
+            var states = block.getBlockState().getValidStates();
+            assertTrue(states.size() > 256);
+            for (int i = 0; i < 4096; i++) section.set(i, states.get(i % states.size()));
+            int bits = legacyconnector.v1_12_2.net.minecraft.world.chunk.BlockStateContainer.mcc$get$bits(section);
+            assertTrue(bits >= 9);
+            var palette = legacyconnector.v1_12_2.net.minecraft.world.chunk.BlockStateContainer.mcc$get$palette(section);
+            assertSame(legacyconnector.v1_12_2.net.minecraft.world.chunk.BlockStateContainer.REGISTRY_BASED_PALETTE, palette);
+            var storage = legacyconnector.v1_12_2.net.minecraft.world.chunk.BlockStateContainer.mcc$get$storage(section);
+            // Simulate the 1.12 section receiver's bit-width discriminator and packet fields.
+            var wire = new legacyconnector.v1_12_2.net.minecraft.network.PacketBuffer(io.netty.buffer.Unpooled.buffer());
+            try {
+                wire.writeByte(bits);
+                palette.write(wire);
+                wire.writeLongArray(storage.getBackingLongArray());
+                int receivedBits = wire.readUnsignedByte();
+                assertTrue(receivedBits > 8, "the receiver must select its registry palette");
+                var receiver = new legacyconnector.v1_12_2.net.minecraft.world.chunk.BlockStatePaletteRegistry();
+                receiver.read(wire);
+                var receivedStorage = new legacyconnector.v1_12_2.net.minecraft.util.BitArray(receivedBits, 4096);
+                wire.readLongArray(receivedStorage.getBackingLongArray());
+                assertFalse(wire.isReadable());
+                for (int i = 0; i < states.size(); i++) {
+                    int expectedId = (Block.getIdFromBlock(block) << 4) | block.getMetaFromState(states.get(i));
+                    assertEquals(expectedId, receivedStorage.getAt(i));
+                    assertSame(block.getStateFromMeta(expectedId & 15), receiver.getBlockState(receivedStorage.getAt(i)));
+                }
+            } finally { wire.release(); }
+        } finally { Registries1122.BLOCKS.remove(name); }
+    }
+
+    private static class ObserverSubclass extends legacyconnector.v1_12_2.net.minecraft.block.BlockObserver {
+        @Override public IBlockState getStateFromMeta(int meta) { return super.getStateFromMeta(meta ^ 8); }
+    }
+
+    @Test
+    void forgeVanillaTripwireAndObserverRegistrationExceptions() {
+        var tripwire = new FourStateBlock();
+        tripwire.setRegistryName("minecraft", "tripwire");
+        var ids = new java.util.IdentityHashMap<IBlockState, Integer>();
+        var slots = new java.util.TreeMap<Integer, IBlockState>();
+        BlockStateIdMap1122.mcc$addBlock(ids, slots, tripwire, 2);
+        for (int meta = 0; meta < 15; meta++) assertSame(tripwire.getStateFromMeta(meta), slots.get(32 | meta));
+        assertNull(slots.get(47));
+        var observer = new legacyconnector.v1_12_2.net.minecraft.block.BlockObserver();
+        observer.setRegistryName("test", "observer");
+        ids.clear(); slots.clear();
+        BlockStateIdMap1122.mcc$addBlock(ids, slots, observer, 2);
+        for (IBlockState state : observer.getBlockState().getValidStates()) {
+            assertSame(state, slots.get(32 | observer.getMetaFromState(state)));
+        }
+        var subclass = new ObserverSubclass();
+        subclass.setRegistryName("test", "observer_subclass");
+        ids.clear(); slots.clear();
+        BlockStateIdMap1122.mcc$addBlock(ids, slots, subclass, 2);
+        for (IBlockState state : subclass.getBlockState().getValidStates()) {
+            int meta = subclass.getMetaFromState(state);
+            assertSame(subclass.getStateFromMeta(meta), slots.get(32 | meta));
+        }
+    }
+
 }

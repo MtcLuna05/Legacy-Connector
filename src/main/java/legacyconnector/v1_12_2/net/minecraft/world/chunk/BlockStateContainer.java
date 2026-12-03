@@ -137,7 +137,7 @@ public class BlockStateContainer {
             // Registry ids may be sparse; its size is a count, not the highest id.
             int highest = 0;
             for (IBlockState state : states) highest = Math.max(highest, Block.BLOCK_STATE_IDS.get(state));
-            bits = Math.max(1, 32 - Integer.numberOfLeadingZeros(highest));
+            bits = Math.max(9, 32 - Integer.numberOfLeadingZeros(highest));
         }
         snap.bits = bits;
         snap.storage = new legacyconnector.v1_12_2.net.minecraft.util.BitArray(bits, 4096);

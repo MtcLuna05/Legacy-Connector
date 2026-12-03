@@ -32,6 +32,28 @@ public final class BlockStateIdMap1122 extends ObjectIntIdentityMap<IBlockState>
         states.put(id, state);
     }
 
+    /** Reproduce Forge's registration order, including its vanilla state exceptions. */
+    static void mcc$addBlock(IdentityHashMap<IBlockState, Integer> ids, TreeMap<Integer, IBlockState> states, Block block, int blockId) {
+        if (block.getRegistryName() != null && block.getRegistryName().toString().equals("minecraft:tripwire")) {
+            for (int meta = 0; meta < 15; meta++) {
+                IBlockState state = block.getStateFromMeta(meta);
+                if (state != null) add(ids, states, state, blockId << 4 | meta);
+            }
+        }
+        boolean[] used = new boolean[16];
+        for (IBlockState state : block.getBlockState().getValidStates()) {
+            int meta = block.getMetaFromState(state);
+            used[meta] = true;
+            add(ids, states, state, blockId << 4 | meta);
+        }
+        for (int meta = 0; meta < used.length; meta++) {
+            if (block.getClass() == legacyconnector.v1_12_2.net.minecraft.block.BlockObserver.class) break;
+            if (!used[meta]) continue;
+            IBlockState canonical = block.getStateFromMeta(meta);
+            if (canonical != null) add(ids, states, canonical, blockId << 4 | meta);
+        }
+    }
+
     private Snapshot snapshot() {
         List<Block> blocks = Registries1122.BLOCKS.getValues();
         List<Entry> extra = additions;
@@ -42,17 +64,7 @@ public final class BlockStateIdMap1122 extends ObjectIntIdentityMap<IBlockState>
         for (int blockId = 0; blockId < blocks.size(); blockId++) {
             Block block = blocks.get(blockId);
             try {
-                boolean[] used = new boolean[16];
-                for (IBlockState state : block.getBlockState().getValidStates()) {
-                    int meta = block.getMetaFromState(state) & 15;
-                    used[meta] = true;
-                    add(ids, states, state, blockId << 4 | meta);
-                }
-                for (int meta = 0; meta < used.length; meta++) {
-                    if (!used[meta]) continue;
-                    IBlockState canonical = block.getStateFromMeta(meta);
-                    if (canonical != null) add(ids, states, canonical, blockId << 4 | meta);
-                }
+                mcc$addBlock(ids, states, block, blockId);
             } catch (RuntimeException | LinkageError e) {
                 if (failures.getAndIncrement() < 5) {
                     org.slf4j.LoggerFactory.getLogger("LegacyConnector/Blocks").warn("Could not enumerate states of {}: {}", block.getRegistryName(), e.toString());
