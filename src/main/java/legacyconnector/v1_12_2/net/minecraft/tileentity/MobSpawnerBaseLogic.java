@@ -176,8 +176,11 @@ public abstract class MobSpawnerBaseLogic {
     }
 
     public void readFromNBT(NBTTagCompound nbt) {
-        mcc$spawner.load(mcc$spawnerLevel(), mcc$pos(), nbt.mcc$modern());
-        if (nbt.hasKey("SpawnData", 10)) spawnData = new WeightedSpawnerEntity(1, nbt.getCompoundTag("SpawnData"));
+        mcc$spawner.load(mcc$spawnerLevel(), mcc$pos(), mcc$modernSpawnerData(nbt.mcc$modern()));
+        if (nbt.hasKey("SpawnData", 10)) {
+            var data = nbt.getCompoundTag("SpawnData");
+            spawnData = new WeightedSpawnerEntity(1, data.hasKey("entity", 10) ? data.getCompoundTag("entity") : data);
+        }
         potentialSpawns.clear();
         if (nbt.hasKey("SpawnPotentials", 9)) {
             var list = nbt.getTagList("SpawnPotentials", 10);
@@ -188,6 +191,50 @@ public abstract class MobSpawnerBaseLogic {
         }
         mcc$pull();
         cachedEntity = null;
+    }
+
+    /** Convert the legacy spawner's entity and weighted-list shape before the modern codec reads it.
+     * Work on a copy: structure templates may reuse the source NBT for many placements. */
+    static net.minecraft.nbt.CompoundTag mcc$modernSpawnerData(net.minecraft.nbt.CompoundTag original) {
+        var result = original.copy();
+        if (result.contains("SpawnData", 10)) {
+            var spawn = result.getCompound("SpawnData");
+            if (!spawn.contains("entity", 10)) {
+                var wrapped = new net.minecraft.nbt.CompoundTag();
+                wrapped.put("entity", mcc$modernSpawnerEntity(spawn));
+                result.put("SpawnData", wrapped);
+            }
+        }
+        if (result.contains("SpawnPotentials", 9)) {
+            var list = result.getList("SpawnPotentials", 10);
+            var converted = new net.minecraft.nbt.ListTag();
+            for (int i = 0; i < list.size(); i++) {
+                var entry = list.getCompound(i).copy();
+                if (entry.contains("Entity", 10)) {
+                    var data = new net.minecraft.nbt.CompoundTag();
+                    data.put("entity", mcc$modernSpawnerEntity(entry.getCompound("Entity")));
+                    int weight = entry.contains("Weight", 99) ? entry.getInt("Weight") : 1;
+                    entry.remove("Entity");
+                    entry.remove("Weight");
+                    entry.put("data", data);
+                    entry.putInt("weight", weight);
+                }
+                converted.add(entry);
+            }
+            result.put("SpawnPotentials", converted);
+        }
+        return result;
+    }
+
+    private static net.minecraft.nbt.CompoundTag mcc$modernSpawnerEntity(net.minecraft.nbt.CompoundTag original) {
+        var entity = original.copy();
+        if (entity.contains("id", 8) && !entity.getString("id").isEmpty()) {
+            var id = new ResourceLocation(entity.getString("id"));
+            String path = "minecraft".equals(id.getNamespace())
+                    ? legacyconnector.v1_12_2.net.minecraft.entity.EntityList.modernVanillaPath(id.getPath()) : id.getPath();
+            entity.putString("id", id.getNamespace() + ":" + path);
+        }
+        return entity;
     }
 
     public NBTTagCompound writeToNBT(NBTTagCompound compound) {

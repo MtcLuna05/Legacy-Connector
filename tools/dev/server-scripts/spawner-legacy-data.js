@@ -1,0 +1,10 @@
+var T = Java.type;
+var tile = new (T('legacyconnector.v1_12_2.net.minecraft.tileentity.TileEntityMobSpawner'))();
+var input = new (T('legacyconnector.v1_12_2.net.minecraft.nbt.NBTTagCompound'))();
+input.setShort('Delay', 10);
+var spider = new (T('legacyconnector.v1_12_2.net.minecraft.nbt.NBTTagCompound'))(); spider.setString('id', 'Spider'); input.setTag('SpawnData', spider);
+tile.readFromNBT(input);
+var saved = tile.getSpawnerBaseLogic().mcc$modern().save(new (T('net.minecraft.nbt.CompoundTag'))());
+var id = saved.getCompound('SpawnData').getCompound('entity').getString('id');
+if (id !== 'minecraft:spider') throw new Error('wrong native spawner entity: ' + id + ' / ' + saved);
+log.info('SPAWNER_ENTITY_PROBE_OK ' + saved);
