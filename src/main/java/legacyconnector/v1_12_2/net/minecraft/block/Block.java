@@ -495,27 +495,9 @@ public class Block extends IForgeRegistryEntry.Impl<Block> {
     /** Whether the stats count this block (set by disableStats). */
     protected boolean enableStats = true;
 
-    /** Every block state by its numeric id ({@link #getStateId}), as 1.12's identity map answered it. */
+    /** Forge's global state registry; this is also exposed by GameData. */
     public static final legacyconnector.v1_12_2.net.minecraft.util.ObjectIntIdentityMap<legacyconnector.v1_12_2.net.minecraft.block.state.IBlockState> BLOCK_STATE_IDS =
-            new legacyconnector.v1_12_2.net.minecraft.util.ObjectIntIdentityMap<>() {
-                @Override
-                public int get(legacyconnector.v1_12_2.net.minecraft.block.state.IBlockState key) {
-                    return key == null ? -1 : getStateId(key);
-                }
-
-                @Override
-                public legacyconnector.v1_12_2.net.minecraft.block.state.IBlockState getByValue(int value) {
-                    return getStateById(value);
-                }
-
-                /** One above the highest state id (mods size arrays indexed by state id with it; NTM's radiation scan). */
-                @Override
-                public int size() {
-                    int blocks = 0;
-                    for (Block b : REGISTRY) blocks = Math.max(blocks, getIdFromBlock(b) + 1);
-                    return blocks <= 4096 ? MCC$WIDE_STATE_IDS : MCC$WIDE_STATE_IDS + (blocks << 4);
-                }
-            };
+            new legacyconnector.v1_12_2.net.minecraftforge.registries.BlockStateIdMap1122();
 
     /** Forge: whether the block sets entities in it on fire (fire and lava). */
     public boolean isBurning(legacyconnector.v1_12_2.net.minecraft.world.IBlockAccess world, legacyconnector.v1_12_2.net.minecraft.util.math.BlockPos pos) {
