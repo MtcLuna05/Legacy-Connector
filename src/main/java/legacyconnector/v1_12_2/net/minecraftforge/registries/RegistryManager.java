@@ -38,6 +38,24 @@ public class RegistryManager {
         staged = java.util.Collections.unmodifiableMap(copy);
     }
 
+    /** Rebuilds the available legacy registry set before publishing any of it. */
+    public void mcc$captureActive() {
+        if (this == ACTIVE) throw new IllegalStateException("cannot capture into active registry manager");
+        var source = new LinkedHashMap<ResourceLocation, IForgeRegistry<?>>(vanilla());
+        for (var registry : org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.customRegistries()) {
+            var key = org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.customName(registry);
+            if (key != null && source.putIfAbsent(key, registry) != null) throw new IllegalStateException("duplicate registry name " + key);
+        }
+        var result = new LinkedHashMap<ResourceLocation, ForgeRegistry<?>>();
+        for (var entry : source.entrySet()) {
+            if (!(entry.getValue() instanceof org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.Reg<?> registry)) {
+                throw new IllegalStateException("cannot replay registry " + entry.getKey());
+            }
+            result.put(entry.getKey(), registry.mcc$replayForStage(this));
+        }
+        mcc$publishStage(result);
+    }
+
     private static Map<ResourceLocation, IForgeRegistry<?>> vanilla() {
         Map<ResourceLocation, IForgeRegistry<?>> out = new LinkedHashMap<>();
         out.put(new ResourceLocation("blocks"), ForgeRegistries.BLOCKS);

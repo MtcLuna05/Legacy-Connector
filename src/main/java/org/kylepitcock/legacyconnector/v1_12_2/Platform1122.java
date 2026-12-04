@@ -349,6 +349,20 @@ public final class Platform1122 implements LegacyPlatform {
         return out;
     }
 
+    @Override
+    public void beforeConstruction() {
+        try {
+            org.kylepitcock.legacyconnector.v1_12_2.bridge.Vanilla1122.ensureLoaded();
+            org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122R.initializeVanillaConstants();
+            org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122R.registerVanillaPotionTypes();
+            org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.BIOMES.getValues();
+            org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.ENTITIES.getValues();
+            legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager.VANILLA.mcc$captureActive();
+        } catch (Throwable t) {
+            LOG.error("Could not capture legacy vanilla registry stage", t);
+        }
+    }
+
     /** The capabilities Forge itself registers exist before any mod's preInit. */
     @Override
     public void beforePreInit() {
@@ -602,6 +616,11 @@ public final class Platform1122 implements LegacyPlatform {
     @Override
     public void afterPostInit() {
         Loader.mcc$distributeState(LoaderState.AVAILABLE);
+        try {
+            legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager.FROZEN.mcc$captureActive();
+        } catch (Throwable t) {
+            LOG.error("Could not capture legacy frozen registry stage", t);
+        }
         org.kylepitcock.legacyconnector.v1_12_2.bridge.ItemBridge1122.completeSubtypes(); // mods' own registries are filled by now
         // multiblocks the mods made in preInit (before their blocks were modern blocks) go to the modern Patchouli now
         if (org.kylepitcock.legacyconnector.compat.patchouli.PatchouliBooks1122.active()) org.kylepitcock.legacyconnector.compat.patchouli.PatchouliApi1122.flush();

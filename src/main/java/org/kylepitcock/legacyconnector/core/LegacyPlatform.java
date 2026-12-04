@@ -7,6 +7,9 @@ package org.kylepitcock.legacyconnector.core;
 public interface LegacyPlatform {
     String version();
 
+    /** Called before any legacy mod constructor. */
+    default void beforeConstruction() {}
+
     /** Load and instantiate the {@code @Mod} class, inject {@code @Instance}/{@code @SidedProxy}/metadata. */
     void construct(LegacyModRecord mod) throws Exception;
 
