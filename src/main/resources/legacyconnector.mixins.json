@@ -22,6 +22,7 @@
     "MappedRegistryLazyViewMixin",
     "ItemStackOversizedResultMixin",
     "RecipeManagerContextMixin",
+    "FireCatchHook1122Mixin",
     "TreeGrowerLegacyMixin",
     "BetaAnimalAiStepMixin",
     "BetaSpawnSchedulingMixin",
@@ -165,7 +166,8 @@
   "legacyconnector_guarded": [
     "ConfigValueUnloadedMixin",
     "CreativeTabDuplicateMixin",
-    "ItemSupportsEnchantmentHookMixin"
+    "ItemSupportsEnchantmentHookMixin",
+    "BlockExplosionResistanceHook1122Mixin"
   ],
   "injectors": {
     "defaultRequire": 1
