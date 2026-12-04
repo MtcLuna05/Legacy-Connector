@@ -55,4 +55,17 @@ class VanillaSoundStage1122Test {
             registry.remove(new ResourceLocation("test:later"));
         }
     }
+
+    @Test void originalVillagerProfessionsAreAvailableToVanillaStage() {
+        legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.VillagerRegistry.mcc$registerVanilla();
+        var stage = new RegistryManager("TEST_VANILLA_PROFESSIONS");
+        var key = new ResourceLocation("minecraft:villagerprofessions");
+        stage.mcc$capture(java.util.Map.of(key, Registries1122.VILLAGER_PROFESSIONS));
+        var snapshot = stage.getRegistry(legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.VillagerRegistry.VillagerProfession.class);
+        for (String id : List.of("farmer", "librarian", "priest", "smith", "butcher", "nitwit")) {
+            var name = new ResourceLocation("minecraft", id);
+            assertNotNull(snapshot.getValue(name), id);
+            assertSame(Registries1122.VILLAGER_PROFESSIONS.getValue(name), snapshot.getValue(name));
+        }
+    }
 }
