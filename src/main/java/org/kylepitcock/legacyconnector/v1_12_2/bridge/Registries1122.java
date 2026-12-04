@@ -324,7 +324,8 @@ public final class Registries1122 {
         public int getID(V value) {
             int id = numberOf(value);
             // Native-only stand-ins join outside this registry's lock to avoid reversing Vanilla1122's lock order.
-            if (id < 0 && type == Item.class && value instanceof Item item && Vanilla1122.adoptStandIn(item)) id = numberOf(value);
+            if (id < 0 && stage == legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager.ACTIVE
+                    && type == Item.class && value instanceof Item item && Vanilla1122.adoptStandIn(item)) id = numberOf(value);
             return id;
         }
 
@@ -333,6 +334,9 @@ public final class Registries1122 {
             Integer id = ids.inverse().get(value);
             return id == null ? -1 : id;
         }
+
+        /** Changes when the independent numeric-ID index is modified, including direct mixin edits. */
+        public synchronized long mcc$idRevision() { return mcc$idsRevision(); }
 
         @Override
         public synchronized int getID(ResourceLocation name) {
@@ -465,8 +469,10 @@ public final class Registries1122 {
         @Override
         public synchronized V getValue(ResourceLocation key) {
             ensureVanilla();
-            Vanilla1122.ensureLoaded();
             V v = names.get(key);
+            // Snapshot stages must never resolve or insert entries from the live host registries.
+            if (stage != legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager.ACTIVE) return v;
+            Vanilla1122.ensureLoaded();
             if (v == null && key != null && "minecraft".equals(key.getNamespace()) && (type == Block.class || type == Item.class)) {
                 // a vanilla name nobody asked for through Blocks/Items yet
                 Object made = type == Block.class ? Vanilla1122.blockByName(key.getPath()) : Vanilla1122.itemByName(key.getPath());

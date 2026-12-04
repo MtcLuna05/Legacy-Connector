@@ -13,7 +13,7 @@ import org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122;
 /** Forge's state registry is indexed by (block registry id << 4) | metadata. */
 public final class BlockStateIdMap1122 extends ObjectIntIdentityMap<IBlockState> {
     private record Entry(IBlockState state, int id) {}
-    private record Snapshot(List<Block> blocks, List<Entry> additions, IdentityHashMap<IBlockState, Integer> ids,
+    private record Snapshot(List<Block> blocks, long blockIdRevision, List<Entry> additions, IdentityHashMap<IBlockState, Integer> ids,
             TreeMap<Integer, IBlockState> states) {}
 
     private volatile List<Entry> additions = List.of();
@@ -56,13 +56,15 @@ public final class BlockStateIdMap1122 extends ObjectIntIdentityMap<IBlockState>
 
     private Snapshot snapshot() {
         List<Block> blocks = Registries1122.BLOCKS.getValues();
+        long blockIdRevision = Registries1122.BLOCKS.mcc$idRevision();
         List<Entry> extra = additions;
         Snapshot previous = cached;
-        if (previous != null && previous.blocks == blocks && previous.additions == extra) return previous;
+        if (previous != null && previous.blocks == blocks && previous.blockIdRevision == blockIdRevision && previous.additions == extra) return previous;
         var ids = new IdentityHashMap<IBlockState, Integer>();
         var states = new TreeMap<Integer, IBlockState>();
-        for (int blockId = 0; blockId < blocks.size(); blockId++) {
-            Block block = blocks.get(blockId);
+        for (Block block : blocks) {
+            int blockId = Registries1122.BLOCKS.getID(block);
+            if (blockId < 0) continue;
             try {
                 mcc$addBlock(ids, states, block, blockId);
             } catch (RuntimeException | LinkageError e) {
@@ -72,7 +74,7 @@ public final class BlockStateIdMap1122 extends ObjectIntIdentityMap<IBlockState>
             }
         }
         for (Entry entry : extra) add(ids, states, entry.state, entry.id);
-        Snapshot next = new Snapshot(blocks, extra, ids, states);
+        Snapshot next = new Snapshot(blocks, blockIdRevision, extra, ids, states);
         cached = next;
         return next;
     }

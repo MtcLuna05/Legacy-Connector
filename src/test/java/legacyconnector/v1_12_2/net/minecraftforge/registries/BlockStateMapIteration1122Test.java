@@ -26,6 +26,31 @@ class BlockStateMapIteration1122Test {
 
     private static final PropertyInteger META = PropertyInteger.create("metadata", 0, 3);
 
+    @Test
+    void stateCacheFollowsDirectNumericIndexChanges() throws Exception {
+        var block = new FourStateBlock();
+        var name = new ResourceLocation("test", "state_map_numeric_change");
+        block.setRegistryName(name);
+        Registries1122.BLOCKS.registerVanilla(block);
+        int originalId = Registries1122.BLOCKS.getID(block);
+        var field = ForgeRegistry.class.getDeclaredField("ids");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        var ids = (com.google.common.collect.BiMap<Integer, Block>) field.get(Registries1122.BLOCKS);
+        int movedId = 30000;
+        while (ids.containsKey(movedId)) movedId++;
+        try {
+            var state = block.getStateFromMeta(2);
+            assertEquals((originalId << 4) | 2, Block.BLOCK_STATE_IDS.get(state));
+            ids.forcePut(movedId, block);
+            assertEquals((movedId << 4) | 2, Block.BLOCK_STATE_IDS.get(state));
+            assertSame(state, Block.BLOCK_STATE_IDS.getByValue((movedId << 4) | 2));
+        } finally {
+            ids.forcePut(originalId, block);
+            Registries1122.BLOCKS.remove(name);
+        }
+    }
+
     private static class FourStateBlock extends Block {
         FourStateBlock() { super(Material.ROCK); }
         @Override public BlockStateContainer createBlockState() { return new BlockStateContainer(this, META); }

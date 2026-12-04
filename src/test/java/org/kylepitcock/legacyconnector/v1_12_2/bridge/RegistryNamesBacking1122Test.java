@@ -10,6 +10,19 @@ class RegistryNamesBacking1122Test {
     private static class Entry extends IForgeRegistryEntry.Impl<Entry> {}
     private static class OtherEntry extends IForgeRegistryEntry.Impl<OtherEntry> {}
 
+    @Test void stageLookupNeverFallsBackToLiveVanillaOrAdoptsItems() {
+        var stage = new legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager("COPY");
+        var registry = new Registries1122.Reg<>(legacyconnector.v1_12_2.net.minecraft.item.Item.class, e -> {});
+        var copy = registry.mcc$replayForStage(stage);
+        copy.freeze();
+        var missing = new ResourceLocation("minecraft:stone");
+        assertNull(copy.getValue(missing));
+        var unknown = new legacyconnector.v1_12_2.net.minecraft.item.Item();
+        unknown.setRegistryName(new ResourceLocation("test:unseen"));
+        assertEquals(-1, copy.getID(unknown));
+        assertTrue(copy.getValues().isEmpty());
+    }
+
     @Test void stageCallbacksSeeTheirOwnAndPreviouslyReplayedRegistries() throws Exception {
         var stage = new legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager("COPY");
         var firstKey = new ResourceLocation("test:first");
