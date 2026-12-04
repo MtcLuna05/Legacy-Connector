@@ -32,6 +32,11 @@ public class EventBus {
         }
 
         @Override
+        public Object currentOwnerToken() {
+            return org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.active();
+        }
+
+        @Override
         public Object currentOwnerToken(Class<?> declaredEventType) {
             ModContainer active = org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.active();
             return active != null || !IContextSetter.class.isAssignableFrom(declaredEventType) ? active
@@ -56,6 +61,11 @@ public class EventBus {
         @Override
         public boolean needsListenerContext(Class<?> declaredEventType) {
             return entersOwner(declaredEventType) || org.kylepitcock.legacyconnector.v1_12_2.client.RenderShift1122.worldLast;
+        }
+
+        @Override
+        public Object enter(Object ownerToken) {
+            return enterListener(ownerToken, IContextSetter.class);
         }
 
         @Override
@@ -88,6 +98,8 @@ public class EventBus {
         }
     };
 
+    /** Retained for binary compatibility with earlier shim builds. */
+    private record Shifted(Object previous) {}
     private record ListenerContext(ModContainer previous, boolean ownerChanged, boolean shifted) {}
 
     private static final java.util.concurrent.ConcurrentHashMap<Integer, EventBus> BUSES = new java.util.concurrent.ConcurrentHashMap<>();
