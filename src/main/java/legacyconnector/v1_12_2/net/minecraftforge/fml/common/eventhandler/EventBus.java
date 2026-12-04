@@ -37,25 +37,70 @@ public class EventBus {
         }
 
         @Override
+        public Object currentOwnerToken(Class<?> declaredEventType) {
+            ModContainer active = org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.active();
+            return active != null || !IContextSetter.class.isAssignableFrom(declaredEventType) ? active
+                    : legacyconnector.v1_12_2.net.minecraftforge.fml.common.Loader.instance().getMinecraftModContainer();
+        }
+
+        @Override
+        public Object currentDirectOwnerToken() {
+            return org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.active();
+        }
+
+        @Override
+        public boolean entersOwner(Class<?> declaredEventType) {
+            return IContextSetter.class.isAssignableFrom(declaredEventType);
+        }
+
+        @Override
+        public boolean contextBeforeFilters(Class<?> declaredEventType) {
+            return IContextSetter.class.isAssignableFrom(declaredEventType);
+        }
+
+        @Override
+        public boolean needsListenerContext(Class<?> declaredEventType) {
+            return entersOwner(declaredEventType) || org.kylepitcock.legacyconnector.v1_12_2.client.RenderShift1122.worldLast;
+        }
+
+        @Override
         public Object enter(Object ownerToken) {
-            var previous = org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.active();
-            org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.setActive((ModContainer) ownerToken);
-            return org.kylepitcock.legacyconnector.v1_12_2.client.RenderShift1122.worldLast && org.kylepitcock.legacyconnector.v1_12_2.client.ClientEvents1122.enterOwner(ownerToken)
-                    ? new Shifted(previous) : previous;
+            return enterListener(ownerToken, IContextSetter.class);
+        }
+
+        @Override
+        public Object enterListener(Object ownerToken, Class<?> declaredEventType) {
+            boolean ownerChanged = entersOwner(declaredEventType);
+            ModContainer previous = org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.active();
+            if (ownerChanged) org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.setActive((ModContainer) ownerToken);
+            try {
+                boolean shifted = org.kylepitcock.legacyconnector.v1_12_2.client.RenderShift1122.worldLast
+                        && org.kylepitcock.legacyconnector.v1_12_2.client.ClientEvents1122.enterOwner(ownerToken);
+                return new ListenerContext(previous, ownerChanged, shifted);
+            } catch (RuntimeException | Error failure) {
+                if (ownerChanged) org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.setActive(previous);
+                throw failure;
+            }
+        }
+
+        @Override
+        public void beforeInvoke(Object event, Class<?> declaredEventType, Object ownerToken) {
+            if (IContextSetter.class.isAssignableFrom(declaredEventType) && event instanceof IContextSetter setter) {
+                setter.setModContainer((ModContainer) ownerToken);
+            }
         }
 
         @Override
         public void exit(Object saved) {
-            if (saved instanceof Shifted shifted) {
-                org.kylepitcock.legacyconnector.v1_12_2.client.ClientEvents1122.exitOwner(true);
-                saved = shifted.previous();
-            }
-            org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.setActive((ModContainer) saved);
+            ListenerContext context = (ListenerContext) saved;
+            if (context.shifted()) org.kylepitcock.legacyconnector.v1_12_2.client.ClientEvents1122.exitOwner(true);
+            if (context.ownerChanged()) org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.setActive(context.previous());
         }
     };
 
-    /** The previous owner of a handler run whose drawing was moved (see ClientEvents1122.enterOwner). */
+    /** Retained for binary compatibility with earlier shim builds. */
     private record Shifted(Object previous) {}
+    private record ListenerContext(ModContainer previous, boolean ownerChanged, boolean shifted) {}
 
     private static final java.util.concurrent.ConcurrentHashMap<Integer, EventBus> BUSES = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.concurrent.atomic.AtomicInteger NEXT_ID = new java.util.concurrent.atomic.AtomicInteger();

@@ -38,7 +38,7 @@ public class ListenerList {
         var bus = EventBus.mcc$byId(id);
         if (bus == null) return new IEventListener[0];
         return bus.delegate.listenersFor(eventType).stream()
-                .map(view -> view.owner() instanceof IEventListener listener ? listener : (IEventListener) view.invoker()::accept)
+                .map(view -> view.direct() && view.owner() instanceof IEventListener listener ? listener : (IEventListener) view.invoker()::accept)
                 .toArray(IEventListener[]::new);
     }
 
