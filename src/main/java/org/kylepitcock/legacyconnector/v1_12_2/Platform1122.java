@@ -354,6 +354,7 @@ public final class Platform1122 implements LegacyPlatform {
         try {
             org.kylepitcock.legacyconnector.v1_12_2.bridge.Vanilla1122.ensureLoaded();
             org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122R.initializeVanillaConstants();
+            org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122R.initializeVanillaSoundEvents();
             org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122R.registerVanillaPotionTypes();
             org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.BIOMES.getValues();
             org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.ENTITIES.getValues();
