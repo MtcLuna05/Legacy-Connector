@@ -551,6 +551,11 @@ public class Configuration {
                     listName = null;
                     // Forge continues parsing any text after the closing delimiter.
                     trimmed = trimmed.substring(1).trim();
+                    while (trimmed.startsWith("}")) {
+                        if (current == null) throw new RuntimeException("Config file corrupt, attempted to close too many categories '" + fileName + ":" + lineNum + "'");
+                        current = current.parent;
+                        trimmed = trimmed.substring(1).trim();
+                    }
                     if (trimmed.isEmpty()) continue;
                 } else {
                     // Forge treats every line inside a list as an element, including an empty string.

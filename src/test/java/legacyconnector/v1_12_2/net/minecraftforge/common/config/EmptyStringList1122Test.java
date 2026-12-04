@@ -18,6 +18,14 @@ class EmptyStringList1122Test {
         assertArrayEquals(new String[]{"item"}, config.get("sample", "suffixed", new String[0]).getStringList());
     }
 
+    @Test void closingDelimiterCanCloseNestedCategory(@TempDir Path temp) throws Exception {
+        Path path = temp.resolve("nested.cfg");
+        Files.writeString(path, "outer {\n inner {\n S:list <\n item\n > } S:outerValue=ok\n}\n");
+        var config = new Configuration(path.toFile());
+        assertArrayEquals(new String[]{"item"}, config.get("outer.inner", "list", new String[0]).getStringList());
+        assertEquals("ok", config.get("outer", "outerValue", "missing").getString());
+    }
+
     @Test void forgeListsPreserveBlankElementsAndRoundTrip(@TempDir Path temp) throws Exception {
         Path path=temp.resolve("sample.cfg");
         Files.writeString(path, "mobspawnamounts {\n S:\"minecraft:bat.spawnamount.2\" <\n L\n   \n 0\n 10.0\n >\n S:empty <\n >\n S:multiple <\n\n value\n\t\n #literal\n\n >\n}\n");
