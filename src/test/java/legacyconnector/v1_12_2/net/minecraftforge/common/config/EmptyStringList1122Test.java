@@ -7,6 +7,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class EmptyStringList1122Test {
+    @Test void closingDelimiterCanHaveTrailingText(@TempDir Path temp) throws Exception {
+        Path path = temp.resolve("closing.cfg");
+        Files.writeString(path, "sample {\n S:list <\n value > suffix\n > S:extra=hello\n S:after=ok\n S:commented <\n item\n > # comment\n S:suffixed <\n item\n >suffix\n}\n");
+        var config = new Configuration(path.toFile());
+        assertArrayEquals(new String[]{"value > suffix"}, config.get("sample", "list", new String[0]).getStringList());
+        assertEquals("hello", config.get("sample", "extra", "missing").getString());
+        assertEquals("ok", config.get("sample", "after", "missing").getString());
+        assertArrayEquals(new String[]{"item"}, config.get("sample", "commented", new String[0]).getStringList());
+        assertArrayEquals(new String[]{"item"}, config.get("sample", "suffixed", new String[0]).getStringList());
+    }
+
     @Test void forgeListsPreserveBlankElementsAndRoundTrip(@TempDir Path temp) throws Exception {
         Path path=temp.resolve("sample.cfg");
         Files.writeString(path, "mobspawnamounts {\n S:\"minecraft:bat.spawnamount.2\" <\n L\n   \n 0\n 10.0\n >\n S:empty <\n >\n S:multiple <\n\n value\n\t\n #literal\n\n >\n}\n");
