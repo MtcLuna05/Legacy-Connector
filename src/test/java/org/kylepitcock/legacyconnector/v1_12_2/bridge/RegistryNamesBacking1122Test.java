@@ -9,6 +9,24 @@ import org.junit.jupiter.api.Test;
 class RegistryNamesBacking1122Test {
     private static class Entry extends IForgeRegistryEntry.Impl<Entry> {}
 
+    @Test void stageManagerPublishesDistinctRegistryByNameAndExactType() {
+        var stage = new legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager("COPY");
+        var active = new Registries1122.Reg<>(Entry.class, e -> {});
+        var entry = new Entry().setRegistryName(new ResourceLocation("test:stage_entry"));
+        active.register(entry);
+        var copy = active.mcc$replayForStage(stage);
+        var key = new ResourceLocation("test:entries");
+        stage.mcc$publishStage(java.util.Map.of(key, copy));
+        assertSame(copy, stage.getRegistry(key));
+        assertSame(copy, stage.getRegistry(Entry.class));
+        assertNull(stage.getRegistry(IForgeRegistryEntry.class));
+        assertEquals(key, stage.getName(copy));
+        assertThrows(IllegalArgumentException.class, () -> stage.mcc$publishStage(java.util.Map.of(key, active)));
+        assertSame(copy, stage.getRegistry(key));
+        assertNotSame(legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager.ACTIVE,
+                legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager.FROZEN);
+    }
+
     @Test void stageReplayCreatesClearsAndReplaysOverrideCallbacksInOrder() {
         var calls = new java.util.ArrayList<String>();
         var builder = new RegistryBuilder<Entry>().setType(Entry.class)
