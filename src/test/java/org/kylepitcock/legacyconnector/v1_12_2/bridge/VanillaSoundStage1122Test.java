@@ -7,17 +7,34 @@ import legacyconnector.v1_12_2.net.minecraft.init.SoundEvents;
 import legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation;
 import legacyconnector.v1_12_2.net.minecraft.util.SoundEvent;
 import legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class VanillaSoundStage1122Test {
+    private static Object previousDist;
+    private static Object previousLoadingModList;
+
     @BeforeAll static void bootstrap() throws Exception {
         var dist = net.neoforged.fml.loading.FMLLoader.class.getDeclaredField("dist");
         dist.setAccessible(true);
+        previousDist = dist.get(null);
+        var instance = net.neoforged.fml.loading.LoadingModList.class.getDeclaredField("INSTANCE");
+        instance.setAccessible(true);
+        previousLoadingModList = instance.get(null);
         dist.set(null, net.neoforged.api.distmarker.Dist.CLIENT);
         net.neoforged.fml.loading.LoadingModList.of(List.of(), List.of(), List.of(), List.of(), java.util.Map.of());
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
+    }
+
+    @AfterAll static void restoreLoaderState() throws Exception {
+        var dist = net.neoforged.fml.loading.FMLLoader.class.getDeclaredField("dist");
+        dist.setAccessible(true);
+        dist.set(null, previousDist);
+        var instance = net.neoforged.fml.loading.LoadingModList.class.getDeclaredField("INSTANCE");
+        instance.setAccessible(true);
+        instance.set(null, previousLoadingModList);
     }
 
     @Test void originalSoundIdsPopulateAndStageDoesNotTrackLaterEntries() {
