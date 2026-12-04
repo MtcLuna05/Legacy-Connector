@@ -52,6 +52,22 @@ public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements
         owners.put(new OverrideOwner(owner == null ? key.getNamespace() : owner, key), value);
     }
 
+    protected final IForgeRegistry.DummyFactory<V> mcc$dummyFactory() { return dummyFactory; }
+    protected final int mcc$minId() { return min; }
+    protected final int mcc$maxId() { return max; }
+
+    /** Copies the independent Forge indexes into a fresh, unpublished registry. */
+    protected final synchronized void mcc$copyIndexesTo(ForgeRegistry<V> target) {
+        if (target == this || !target.names.isEmpty() || !target.ids.isEmpty()
+                || !target.owners.isEmpty() || !target.availabilityMap.isEmpty()) {
+            throw new IllegalArgumentException("registry copy target must be empty and distinct");
+        }
+        target.names.putAll(names);
+        target.ids.putAll(ids);
+        target.owners.putAll(owners);
+        target.availabilityMap.or(availabilityMap);
+    }
+
     /** Forge's automatic ID selection starts at the configured minimum and includes the maximum. */
     protected final int mcc$nextRegistryId() {
         int id = availabilityMap.nextClearBit(min);

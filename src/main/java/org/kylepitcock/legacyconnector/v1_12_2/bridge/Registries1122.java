@@ -230,6 +230,14 @@ public final class Registries1122 {
             this.onRegister = onRegister;
         }
 
+        /** Experimental index-only copy; lifecycle stages must also preserve Forge callbacks and slave maps. */
+        synchronized Reg<V> mcc$copyIndexes() {
+            ensureVanilla();
+            var copy = new Reg<>(type, v -> {}, mcc$dummyFactory(), mcc$minId(), mcc$maxId());
+            mcc$copyIndexesTo(copy);
+            return copy;
+        }
+
         /** Adds a vanilla object so lookups by name find it; it is not registered with the modern registries. */
         private void ensureVanilla() {
             var fill = vanilla;

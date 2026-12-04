@@ -9,6 +9,23 @@ import org.junit.jupiter.api.Test;
 class RegistryNamesBacking1122Test {
     private static class Entry extends IForgeRegistryEntry.Impl<Entry> {}
 
+    @Test void copiedIndexesPreserveReservationsAndAreIndependent() {
+        var registry = new Registries1122.Reg<>(Entry.class, e -> {});
+        var one = new Entry().setRegistryName(new ResourceLocation("test:copy_one"));
+        var two = new Entry().setRegistryName(new ResourceLocation("test:copy_two"));
+        registry.register(one); registry.register(two);
+        registry.remove(one.getRegistryName());
+        var copy = registry.mcc$copyIndexes();
+        assertNull(copy.getValue(0));
+        assertSame(two, copy.getValue(1));
+        var three = new Entry().setRegistryName(new ResourceLocation("test:copy_three"));
+        copy.register(three);
+        assertEquals(2, copy.getID(three));
+        assertFalse(registry.containsKey(three.getRegistryName()));
+        registry.remove(two.getRegistryName());
+        assertSame(two, copy.getValue(two.getRegistryName()));
+    }
+
     @Test void ownerIndexUsesNameNamespaceAndSurvivesOrdinaryRemove() throws Exception {
         var registry = new Registries1122.Reg<>(Entry.class, e -> {});
         var entry = new Entry().setRegistryName(new ResourceLocation("example:one"));
