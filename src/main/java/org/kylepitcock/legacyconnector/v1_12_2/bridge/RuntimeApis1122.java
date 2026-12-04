@@ -571,12 +571,7 @@ public final class RuntimeApis1122 {
     }
 
     private static int burnTime(ItemStack stack) {
-        if (stack.isEmpty()) return 0;
-        try {
-            return Math.max(0, Stacks1122.toModern(stack).getBurnTime(net.minecraft.world.item.crafting.RecipeType.SMELTING));
-        } catch (RuntimeException | LinkageError e) {
-            return 0;
-        }
+        return FuelLookup1122.burnTime(stack);
     }
 
     // ------------------------------------------------------------------ generated data

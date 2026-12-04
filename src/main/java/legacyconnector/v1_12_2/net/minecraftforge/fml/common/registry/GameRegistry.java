@@ -26,7 +26,7 @@ public class GameRegistry {
     public static <T extends IForgeRegistryEntry<T>> IForgeRegistry<T> findRegistry(Class<T> registryType) {
         for (IForgeRegistry<?> reg : new IForgeRegistry<?>[] {ForgeRegistries.BLOCKS, ForgeRegistries.ITEMS, ForgeRegistries.POTIONS, ForgeRegistries.ENCHANTMENTS,
                 ForgeRegistries.SOUND_EVENTS, ForgeRegistries.RECIPES, ForgeRegistries.BIOMES, ForgeRegistries.ENTITIES, ForgeRegistries.VILLAGER_PROFESSIONS,
-                ForgeRegistries.POTION_TYPES}) {
+                ForgeRegistries.POTION_TYPES, ForgeRegistries.DATA_SERIALIZERS}) {
             if (reg.getRegistrySuperType() == registryType) return (IForgeRegistry<T>) reg;
         }
         for (IForgeRegistry<?> reg : org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.customRegistries()) {
