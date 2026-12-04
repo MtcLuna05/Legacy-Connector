@@ -24,6 +24,26 @@ class RegistryNamesBacking1122Test {
         assertEquals(name, registry.getKey(replacement));
         assertTrue(registry.containsValue(replacement));
         assertFalse(registry.containsValue(first));
+        // Forge's names and ids are independent; direct entry mutation does not rewrite IDs.
+        assertEquals(0, registry.getID(first));
+        assertEquals(-1, registry.getID(replacement));
+    }
+
+    @Test void removingAnEntryDoesNotRenumberOrReuseTheReservedId() {
+        var registry = new Registries1122.Reg<>(Entry.class, e -> {});
+        var one = new Entry().setRegistryName(new ResourceLocation("test:one"));
+        var two = new Entry().setRegistryName(new ResourceLocation("test:two"));
+        var three = new Entry().setRegistryName(new ResourceLocation("test:three"));
+        registry.register(one); registry.register(two); registry.register(three);
+        assertEquals(0, registry.getID(one));
+        assertEquals(1, registry.getID(two));
+        assertEquals(2, registry.getID(three));
+        assertSame(two, registry.remove(two.getRegistryName()));
+        assertNull(registry.getValue(1));
+        assertEquals(2, registry.getID(three));
+        var four = new Entry().setRegistryName(new ResourceLocation("test:four"));
+        registry.register(four);
+        assertEquals(3, registry.getID(four));
     }
 
     @Test void liveEntryViewSeesLaterMutationsAndRejectsDuplicateValue() {

@@ -9,6 +9,9 @@ public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements
     /** Forge's name index; its inverse and all collection views share mutation tracking. */
     protected final com.google.common.collect.BiMap<ResourceLocation, V> names;
     private final TrackedRegistryBiMap1122<ResourceLocation, V> mcc$names;
+    /** Forge keeps numeric IDs and their reservation bits independently of the name index. */
+    protected final com.google.common.collect.BiMap<Integer, V> ids;
+    protected final java.util.BitSet availabilityMap;
 
     /** Lets subclass snapshots detect writes made directly through the registry index. */
     protected final long mcc$namesRevision() { return mcc$names.revision(); }
@@ -19,6 +22,8 @@ public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements
         this.dummyFactory = factory;
         this.mcc$names = new TrackedRegistryBiMap1122<>(this);
         this.names = mcc$names;
+        this.ids = new TrackedRegistryBiMap1122<>(this);
+        this.availabilityMap = new java.util.BitSet();
     }
 
     /** The builder's add callbacks (called after each registration). */

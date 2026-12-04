@@ -240,7 +240,12 @@ public final class Registries1122 {
 
         public synchronized void registerVanilla(V value) {
             ResourceLocation name = value.getRegistryName();
-            names.putIfAbsent(name, value);
+            if (names.containsKey(name)) return;
+            if (ids.containsValue(value)) throw new IllegalArgumentException("registry value already has an ID");
+            int id = availabilityMap.nextClearBit(0);
+            names.put(name, value);
+            ids.put(id, value);
+            availabilityMap.set(id);
             valuesSnapshot = null;
         }
 
@@ -259,52 +264,35 @@ public final class Registries1122 {
             }
         }
 
-        /** Numeric ids are registration order; the numbering is rebuilt after the registry grows, so lookups stay O(1). */
-        private java.util.List<V> byId;
-        private Map<V, Integer> idOf;
-        private long numberingRevision = -1;
-        /** The answer of {@link #getValues()} until the next change (cleared by every write to {@link #names}). */
+        /** The immutable value list remains cached until the live name map changes. */
         private java.util.List<V> valuesSnapshot;
         private long valuesRevision = -1;
-
-        private void numbering() {
-            ensureVanilla();
-            long revision = mcc$namesRevision();
-            if (byId != null && numberingRevision == revision) return;
-            byId = new ArrayList<>(names.values());
-            idOf = new IdentityHashMap<>();
-            for (int i = 0; i < byId.size(); i++) idOf.putIfAbsent(byId.get(i), i);
-            numberingRevision = revision;
-        }
 
         @Override
         public int getID(V value) {
             int id = numberOf(value);
-            // a stand-in for a modern-only item (kelp, smooth stone, a modern mod's item) joins the registry the first time its number is
-            // asked: otherwise it read -1 until a later name lookup registered it, and hash keys built from the old number (CoFH's
-            // ComparableItemStack, Item id << 16) stopped matching (a Thermal furnace lost its recipes after a world reload). Outside this
-            // registry's lock: adopting takes Vanilla1122's lock, which registration paths hold before this one.
+            // Native-only stand-ins join outside this registry's lock to avoid reversing Vanilla1122's lock order.
             if (id < 0 && type == Item.class && value instanceof Item item && Vanilla1122.adoptStandIn(item)) id = numberOf(value);
             return id;
         }
 
         private synchronized int numberOf(V value) {
-            numbering();
-            Integer id = idOf.get(value);
+            ensureVanilla();
+            Integer id = ids.inverse().get(value);
             return id == null ? -1 : id;
         }
 
         @Override
         public synchronized int getID(ResourceLocation name) {
             ensureVanilla();
-            V v = names.get(name);
-            return v == null ? -1 : getID(v);
+            V value = names.get(name);
+            return value == null ? -1 : getID(value);
         }
 
         @Override
         public synchronized V getValue(int id) {
-            numbering();
-            return id >= 0 && id < byId.size() ? byId.get(id) : null;
+            ensureVanilla();
+            return ids.get(id);
         }
 
         @Override
@@ -319,7 +307,9 @@ public final class Registries1122 {
         @Override
         public synchronized V remove(ResourceLocation key) {
             V v = names.remove(key);
-            byId = null;
+            if (v != null && ids.inverse().remove(v) == null)
+                throw new IllegalStateException("Removed a registry entry without an ID: " + key);
+            // Forge's ordinary remove reserves the ID; Groovy's dummy-removal path clears it separately.
             valuesSnapshot = null;
             return v;
         }
@@ -341,9 +331,7 @@ public final class Registries1122 {
             // Keep the original registration callback and its position in the legacy registry.
             V seen = names.get(name);
             boolean replacesStandIn = seen instanceof Vanilla1122.VanillaBlock && !"minecraft".equals(name.getNamespace());
-            if (replacesStandIn) {
-                byId = null;
-            } else if (seen != null) {
+            if (!replacesStandIn && seen != null) {
                 V first = seen;
                 // A mod's block under a vanilla name (Colored Redstone's dust, repeaters and comparators) replaced vanilla's in 1.12; the game's own cannot be
                 // replaced, so the mod's block is registered in the mod's own namespace and the mod's items and code that use it work as they did.
@@ -365,7 +353,13 @@ public final class Registries1122 {
                 if (first != value) LOG.warn("{} {} registered twice; keeping the first (other instance of {}, first was {})", type.getSimpleName(), name, value.getClass().getName(), first.getClass().getName());
                 return;
             }
+            Integer previousId = replacesStandIn ? ids.inverse().get(seen) : null;
+            if (ids.containsValue(value)) throw new IllegalArgumentException("registry value already has an ID");
+            int id = previousId == null ? availabilityMap.nextClearBit(0) : previousId;
             names.put(name, value);
+            if (previousId != null) ids.remove(previousId);
+            ids.put(id, value);
+            availabilityMap.set(id);
             valuesSnapshot = null;
             onRegister.accept(value);
             mcc$added(value);
