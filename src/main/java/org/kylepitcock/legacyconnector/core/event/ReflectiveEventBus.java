@@ -51,6 +51,15 @@ public final class ReflectiveEventBus {
             return null;
         }
 
+        /** Direct listener registrations retain their owner for cleanup without wrapping their callback. */
+        default Object currentDirectOwnerToken() { return currentOwnerToken(); }
+
+        /** Whether this version enters the owner for a listener with this declared event type. */
+        default boolean entersOwner(Class<?> declaredEventType) { return true; }
+
+        /** Whether the event context wrapper runs before cancellation/generic filtering. */
+        default boolean contextBeforeFilters(Class<?> declaredEventType) { return false; }
+
         /** Makes a listener's owner the active mod while its handler runs; returns what to restore. */
         default Object enter(Object ownerToken) {
             return null;
@@ -179,7 +188,7 @@ public final class ReflectiveEventBus {
 
     /** Registers a callback supplied through Forge's per-event listener lists. */
     public synchronized void registerDirect(Object owner, Class<?> eventType, int priority, MethodHandle callback) {
-        Listener listener = new Listener(owner, eventType, priority, true, callback, owner.getClass().getName(), null, null, false);
+        Listener listener = new Listener(owner, eventType, priority, true, callback, owner.getClass().getName(), null, adapter.currentDirectOwnerToken(), false);
         listeners.add(listener);
         byOwner.computeIfAbsent(owner, key -> new ArrayList<>()).add(listener);
         dispatchCache.clear();
@@ -266,9 +275,6 @@ public final class ReflectiveEventBus {
             Listener l = targets.get(i);
             boolean canceledBefore = adapter.isCanceled(event);
             try {
-                if (TRACE_HANDLERS != null && l.name.contains(TRACE_HANDLERS) && traceCount++ < 60) {
-                    LOG.info("[{}] Legacy handler {} runs for {}", name, l.name, event.getClass().getName());
-                }
                 if (!invoke(l, event)) continue;
                 if (!STREAKS.isEmpty()) {
                     var streak = STREAKS.get(l.name);
@@ -299,16 +305,26 @@ public final class ReflectiveEventBus {
 
     /** Forge wraps annotated context handlers around their cancellation/generic filters; direct listeners remain raw. */
     private boolean invoke(Listener l, Object event) throws Throwable {
-        Object previous = l.annotated && l.ownerToken != null ? adapter.enter(l.ownerToken) : null;
+        boolean contextFirst = l.annotated && adapter.contextBeforeFilters(l.eventType);
+        if (!contextFirst && skipped(l, event)) return false;
+        boolean enter = l.annotated && l.ownerToken != null && adapter.entersOwner(l.eventType);
+        Object previous = enter ? adapter.enter(l.ownerToken) : null;
         try {
             if (l.annotated) adapter.beforeInvoke(event, l.eventType, l.ownerToken);
-            if (!l.receiveCanceled && adapter.isCanceled(event)) return false;
-            if (l.generic != null && event instanceof GenericEventType g && g.mcc$genericType() != l.generic) return false;
+            if (contextFirst && skipped(l, event)) return false;
+            if (TRACE_HANDLERS != null && l.name.contains(TRACE_HANDLERS) && traceCount++ < 60) {
+                LOG.info("[{}] Legacy handler {} runs for {}", name, l.name, event.getClass().getName());
+            }
             l.handle.invoke(event);
             return true;
         } finally {
-            if (l.annotated && l.ownerToken != null) adapter.exit(previous);
+            if (enter) adapter.exit(previous);
         }
+    }
+
+    private boolean skipped(Listener l, Object event) {
+        return !l.receiveCanceled && adapter.isCanceled(event)
+                || l.generic != null && event instanceof GenericEventType g && g.mcc$genericType() != l.generic;
     }
 
     /** One listener as legacy code sees it (Forge's listener lists): its handler's name, priority and an invoker. */

@@ -38,6 +38,21 @@ public class EventBus {
         }
 
         @Override
+        public Object currentDirectOwnerToken() {
+            return org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.active();
+        }
+
+        @Override
+        public boolean entersOwner(Class<?> declaredEventType) {
+            return IContextSetter.class.isAssignableFrom(declaredEventType);
+        }
+
+        @Override
+        public boolean contextBeforeFilters(Class<?> declaredEventType) {
+            return IContextSetter.class.isAssignableFrom(declaredEventType);
+        }
+
+        @Override
         public Object enter(Object ownerToken) {
             var previous = org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.active();
             org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.setActive((ModContainer) ownerToken);

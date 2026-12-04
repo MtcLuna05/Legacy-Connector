@@ -139,4 +139,24 @@ class RegistryEventContext1122Test {
         assertEquals(List.of("annotated"),listener.calls); assertSame(owner,event.owner);
     }
 
+    static final class PlainListener {
+        final List<ModContainer> seen;
+        PlainListener(List<ModContainer> seen) { this.seen=seen; }
+        @SubscribeEvent public void on(Event event) { seen.add(LegacyModContainer1122.active()); }
+    }
+    @Test void plainAnnotatedListenersUsePostingOwnerInsteadOfRegistrantOrMinecraft() {
+        var bus=new EventBus(); var caller=mod("caller"); var seen=new ArrayList<ModContainer>();
+        LegacyModContainer1122.setActive(null); bus.register(new PlainListener(seen));
+        LegacyModContainer1122.setActive(mod("registrant")); bus.register(new PlainListener(seen));
+        LegacyModContainer1122.setActive(caller); bus.post(new Event());
+        assertEquals(List.of(caller,caller),seen); assertSame(caller,LegacyModContainer1122.active());
+    }
+    @Test void directListenersRetainOwnerForFailedModCleanup() throws Exception {
+        var bus=new EventBus(); var owner=mod("owner"); var seen=new ArrayList<String>(); var event=new ContextEvent();
+        LegacyModContainer1122.setActive(owner);
+        event.getListenerList().register(busId(bus),EventPriority.NORMAL,e -> seen.add("called"));
+        org.kylepitcock.legacyconnector.core.event.ReflectiveEventBus.unregisterOwnerToken(owner);
+        bus.post(event); assertTrue(seen.isEmpty());
+    }
+
 }
