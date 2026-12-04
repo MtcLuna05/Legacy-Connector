@@ -89,6 +89,7 @@ public final class LegacyLifecycle {
         long start = System.currentTimeMillis();
 
         org.kylepitcock.legacyconnector.api.internal.AddonHost.enter(org.kylepitcock.legacyconnector.api.LegacyPhase.DISCOVERED);
+        for (LegacyPlatform p : LegacyMods.platforms()) p.beforeConstruction();
         phase(mods, "construction", m -> LegacyMods.platform(m.version).construct(m));
         for (LegacyPlatform p : LegacyMods.platforms()) p.beforePreInit();
         for (LegacyPlatform p : LegacyMods.platforms()) p.coreModPhase("preInit");

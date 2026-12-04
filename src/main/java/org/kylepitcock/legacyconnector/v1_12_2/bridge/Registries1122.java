@@ -132,7 +132,12 @@ public final class Registries1122 {
     /** A registry a mod made with RegistryBuilder. */
     @SuppressWarnings({"rawtypes", "unchecked"})
     public static synchronized <V extends IForgeRegistryEntry<V>> Reg<V> custom(ResourceLocation name, Class<V> type) {
-        Reg<V> reg = new Reg<>(type, v -> {});
+        return custom(name, type, null, 0, Integer.MAX_VALUE - 1);
+    }
+
+    public static synchronized <V extends IForgeRegistryEntry<V>> Reg<V> custom(ResourceLocation name, Class<V> type,
+            legacyconnector.v1_12_2.net.minecraftforge.registries.IForgeRegistry.DummyFactory<V> factory, int min, int max) {
+        Reg<V> reg = new Reg<>(type, v -> {}, factory, min, max);
         CUSTOM.add(reg);
         if (name != null) CUSTOM_NAMES.put(reg, name);
         return reg;
@@ -210,15 +215,69 @@ public final class Registries1122 {
 
     public static final class Reg<V extends IForgeRegistryEntry<V>> extends legacyconnector.v1_12_2.net.minecraftforge.registries.ForgeRegistry<V> {
         private Class<V> type;
-        private final Map<ResourceLocation, V> byName = new LinkedHashMap<>();
-        private final Map<V, ResourceLocation> byValue = new IdentityHashMap<>();
         private final Consumer<V> onRegister;
         /** Adds the vanilla entries on first read, for registries whose vanilla objects nobody names through a constant. */
         Consumer<Reg<V>> vanilla;
 
         Reg(Class<V> type, Consumer<V> onRegister) {
+            this(type, onRegister, null, 0, Integer.MAX_VALUE - 1);
+        }
+
+        Reg(Class<V> type, Consumer<V> onRegister,
+                legacyconnector.v1_12_2.net.minecraftforge.registries.IForgeRegistry.DummyFactory<V> factory, int min, int max) {
+            this(type, onRegister, factory, min, max, legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager.ACTIVE);
+        }
+
+        Reg(Class<V> type, Consumer<V> onRegister,
+                legacyconnector.v1_12_2.net.minecraftforge.registries.IForgeRegistry.DummyFactory<V> factory, int min, int max,
+                legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager stage) {
+            super(factory, min, max, stage, type);
             this.type = type;
             this.onRegister = onRegister;
+        }
+
+        /** Experimental index-only copy; lifecycle stages must also preserve Forge callbacks and slave maps. */
+        synchronized Reg<V> mcc$copyIndexes() {
+            return mcc$copyIndexes(legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager.ACTIVE);
+        }
+
+        synchronized Reg<V> mcc$copyIndexes(legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager stage) {
+            ensureVanilla();
+            var copy = new Reg<>(type, v -> {}, mcc$dummyFactory(), mcc$minId(), mcc$maxId(), stage);
+            mcc$copyIndexesTo(copy);
+            return copy;
+        }
+
+        /** Experimental Forge-style replay into a new stage; aliases and native registration are not covered yet. */
+        public synchronized Reg<V> mcc$replayForStage(legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager stage) {
+            return mcc$replayForStage(stage, value -> {});
+        }
+
+        public synchronized Reg<V> mcc$replayForStage(legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager stage, java.util.function.Consumer<Reg<V>> beforeCallbacks) {
+            ensureVanilla();
+            var copy = new Reg<>(type, v -> {}, mcc$dummyFactory(), mcc$minId(), mcc$maxId(), stage);
+            mcc$copyCallbacksTo(copy);
+            copy.mcc$created();
+            beforeCallbacks.accept(copy);
+            copy.mcc$cleared();
+            for (var entry : names.entrySet()) {
+                Integer id = ids.inverse().get(entry.getValue());
+                if (id == null) throw new IllegalStateException("registry entry has no ID: " + entry.getKey());
+                var previous = overrides.get(entry.getKey());
+                if (previous.isEmpty()) {
+                    copy.add(id, entry.getValue(), null);
+                } else {
+                    for (V value : previous) {
+                        String owner = mcc$ownerOf(value);
+                        if (owner == null) throw new IllegalStateException("registry override has no owner: " + entry.getKey());
+                        copy.add(id, value, owner);
+                    }
+                    String owner = mcc$ownerOf(entry.getValue());
+                    if (owner == null) throw new IllegalStateException("registry entry has no owner: " + entry.getKey());
+                    copy.add(id, entry.getValue(), owner);
+                }
+            }
+            return copy;
         }
 
         /** Adds a vanilla object so lookups by name find it; it is not registered with the modern registries. */
@@ -231,8 +290,13 @@ public final class Registries1122 {
 
         public synchronized void registerVanilla(V value) {
             ResourceLocation name = value.getRegistryName();
-            byName.putIfAbsent(name, value);
-            byValue.putIfAbsent(value, name);
+            if (names.containsKey(name)) return;
+            if (ids.containsValue(value)) throw new IllegalArgumentException("registry value already has an ID");
+            int id = mcc$nextRegistryId();
+            names.put(name, value);
+            ids.put(id, value);
+            availabilityMap.set(id);
+            mcc$recordOwner(name, value, null);
             valuesSnapshot = null;
         }
 
@@ -249,66 +313,51 @@ public final class Registries1122 {
                     // stays untyped: its event is not posted
                 }
             }
+            superType = type;
         }
 
-        /** Numeric ids are registration order; the numbering is rebuilt after the registry grows, so lookups stay O(1). */
-        private java.util.List<V> byId;
-        private Map<V, Integer> idOf;
-        /** The answer of {@link #getValues()} until the next change (cleared by every write to {@link #byName}). */
+        /** The immutable value list remains cached until the live name map changes. */
         private java.util.List<V> valuesSnapshot;
-
-        private void numbering() {
-            ensureVanilla();
-            if (byId != null && byId.size() == byName.size()) return;
-            byId = new ArrayList<>(byName.values());
-            idOf = new IdentityHashMap<>();
-            for (int i = 0; i < byId.size(); i++) idOf.putIfAbsent(byId.get(i), i);
-        }
+        private long valuesRevision = -1;
 
         @Override
         public int getID(V value) {
             int id = numberOf(value);
-            // a stand-in for a modern-only item (kelp, smooth stone, a modern mod's item) joins the registry the first time its number is
-            // asked: otherwise it read -1 until a later name lookup registered it, and hash keys built from the old number (CoFH's
-            // ComparableItemStack, Item id << 16) stopped matching (a Thermal furnace lost its recipes after a world reload). Outside this
-            // registry's lock: adopting takes Vanilla1122's lock, which registration paths hold before this one.
-            if (id < 0 && type == Item.class && value instanceof Item item && Vanilla1122.adoptStandIn(item)) id = numberOf(value);
+            // Native-only stand-ins join outside this registry's lock to avoid reversing Vanilla1122's lock order.
+            if (id < 0 && stage == legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager.ACTIVE
+                    && type == Item.class && value instanceof Item item && Vanilla1122.adoptStandIn(item)) id = numberOf(value);
             return id;
         }
 
         private synchronized int numberOf(V value) {
-            numbering();
-            Integer id = idOf.get(value);
+            ensureVanilla();
+            Integer id = ids.inverse().get(value);
             return id == null ? -1 : id;
         }
+
+        /** Changes when the independent numeric-ID index is modified, including direct mixin edits. */
+        public synchronized long mcc$idRevision() { return mcc$idsRevision(); }
 
         @Override
         public synchronized int getID(ResourceLocation name) {
             ensureVanilla();
-            V v = byName.get(name);
-            return v == null ? -1 : getID(v);
+            V value = names.get(name);
+            return value == null ? -1 : getID(value);
         }
 
         @Override
         public synchronized V getValue(int id) {
-            numbering();
-            return id >= 0 && id < byId.size() ? byId.get(id) : null;
-        }
-
-        @Override
-        public boolean isLocked() {
-            return false;
-        }
-
-        @Override
-        public void unfreeze() {
+            ensureVanilla();
+            return ids.get(id);
         }
 
         @Override
         public synchronized V remove(ResourceLocation key) {
-            V v = byName.remove(key);
-            if (v != null) byValue.remove(v);
-            byId = null;
+            if (isLocked()) throw new IllegalStateException("registry is frozen");
+            V v = names.remove(key);
+            if (v != null && ids.inverse().remove(v) == null)
+                throw new IllegalStateException("Removed a registry entry without an ID: " + key);
+            // Forge's ordinary remove reserves the ID; Groovy's dummy-removal path clears it separately.
             valuesSnapshot = null;
             return v;
         }
@@ -316,6 +365,38 @@ public final class Registries1122 {
         @Override
         public Class<V> getRegistrySuperType() {
             return type;
+        }
+
+        @Override
+        public synchronized int add(int requestedId, V value, String owner) {
+            java.util.Objects.requireNonNull(value, "registry value");
+            ResourceLocation name = java.util.Objects.requireNonNull(value.getRegistryName(), "registry name");
+            int id = mcc$selectRegistryId(requestedId);
+            V existing = names.get(name);
+            if (existing == value) return getID(value);
+            if (existing != null) {
+                if (owner == null) throw new IllegalStateException("cannot determine owner for registry override: " + name);
+                id = getID(existing);
+            }
+            if (ids.containsValue(value)) throw new IllegalArgumentException("registry value already has an ID");
+            if (isLocked()) throw new IllegalStateException("registry is frozen");
+            names.put(name, value);
+            ids.put(id, value);
+            availabilityMap.set(id);
+            mcc$recordOwner(name, value, owner);
+            if (existing != null && type != null && IForgeRegistryEntry.Impl.class.isAssignableFrom(type)) {
+                var previous = overrides.get(name);
+                if (!previous.contains(existing)) previous.add(existing);
+                previous.remove(value);
+                @SuppressWarnings("unchecked")
+                var delegated = (IForgeRegistryEntry.Impl<V>) existing;
+                if (stage == legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager.ACTIVE) delegated.mcc$redirectDelegate(value);
+            }
+            valuesSnapshot = null;
+            onRegister.accept(value);
+            mcc$added(value, existing);
+            if (value instanceof legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.EntityEntry entry) entry.mcc$registered();
+            return id;
         }
 
         @Override
@@ -328,12 +409,9 @@ public final class Registries1122 {
             }
             // A lookup may have exposed a native block before the legacy registration event arrived.
             // Keep the original registration callback and its position in the legacy registry.
-            V seen = byName.get(name);
+            V seen = names.get(name);
             boolean replacesStandIn = seen instanceof Vanilla1122.VanillaBlock && !"minecraft".equals(name.getNamespace());
-            if (replacesStandIn) {
-                byValue.remove(seen);
-                byId = null;
-            } else if (seen != null) {
+            if (!replacesStandIn && seen != null) {
                 V first = seen;
                 // A mod's block under a vanilla name (Colored Redstone's dust, repeaters and comparators) replaced vanilla's in 1.12; the game's own cannot be
                 // replaced, so the mod's block is registered in the mod's own namespace and the mod's items and code that use it work as they did.
@@ -342,21 +420,29 @@ public final class Registries1122 {
                         && first.getClass().getName().startsWith("legacyconnector.v1_12_2.net.minecraft.")) {
                     String modId = legacyconnector.v1_12_2.net.minecraftforge.registries.IForgeRegistryEntry.Impl.mcc$activeModId();
                     ResourceLocation alias = new ResourceLocation(modId, name.getResourcePath());
-                    if (!modId.equals("minecraft") && !byName.containsKey(alias)) {
+                    if (!modId.equals("minecraft") && !names.containsKey(alias)) {
                         LOG.info("Block {} of {} overrides the vanilla block of that name; registered as {}", value.getClass().getName(), modId, alias);
                         impl.mcc$overrideName(alias);
                         name = alias;
                     }
                 }
             }
-            if (!replacesStandIn && byName.containsKey(name)) {
-                V first = byName.get(name);
+            if (!replacesStandIn && names.containsKey(name)) {
+                V first = names.get(name);
                 // the same object registered again (a mod that fills the event from two paths) is a no-op, as in Forge
                 if (first != value) LOG.warn("{} {} registered twice; keeping the first (other instance of {}, first was {})", type.getSimpleName(), name, value.getClass().getName(), first.getClass().getName());
                 return;
             }
-            byName.put(name, value);
-            byValue.put(value, name);
+            Integer previousId = replacesStandIn ? ids.inverse().get(seen) : null;
+            if (ids.containsValue(value)) throw new IllegalArgumentException("registry value already has an ID");
+            int id = previousId == null ? mcc$nextRegistryId() : previousId;
+            if (isLocked()) throw new IllegalStateException("registry is frozen");
+            names.put(name, value);
+            if (previousId != null) ids.remove(previousId);
+            ids.put(id, value);
+            availabilityMap.set(id);
+            var activeOwner = legacyconnector.v1_12_2.net.minecraftforge.fml.common.Loader.instance().activeModContainer();
+            mcc$recordOwner(name, value, activeOwner == null ? null : activeOwner.getModId().toLowerCase());
             valuesSnapshot = null;
             onRegister.accept(value);
             mcc$added(value);
@@ -376,15 +462,17 @@ public final class Registries1122 {
 
         @Override
         public synchronized boolean containsValue(V value) {
-            return byValue.containsKey(value);
+            return names.containsValue(value);
         }
 
         @SuppressWarnings("unchecked")
         @Override
         public synchronized V getValue(ResourceLocation key) {
             ensureVanilla();
+            V v = names.get(key);
+            // Snapshot stages must never resolve or insert entries from the live host registries.
+            if (stage != legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager.ACTIVE) return v;
             Vanilla1122.ensureLoaded();
-            V v = byName.get(key);
             if (v == null && key != null && "minecraft".equals(key.getNamespace()) && (type == Block.class || type == Item.class)) {
                 // a vanilla name nobody asked for through Blocks/Items yet
                 Object made = type == Block.class ? Vanilla1122.blockByName(key.getPath()) : Vanilla1122.itemByName(key.getPath());
@@ -428,13 +516,13 @@ public final class Registries1122 {
         @Override
         public synchronized ResourceLocation getKey(V value) {
             ensureVanilla();
-            return byValue.get(value);
+            return names.inverse().get(value);
         }
 
         @Override
         public synchronized Set<ResourceLocation> getKeys() {
             ensureVanilla();
-            return Collections.unmodifiableSet(new java.util.LinkedHashSet<>(byName.keySet()));
+            return Collections.unmodifiableSet(names.keySet());
         }
 
         @Override
@@ -443,8 +531,18 @@ public final class Registries1122 {
             // one immutable snapshot per change of the registry: mods scan it per call (EntityList.getKey per entity per tick), and a copy per call
             // was a fifth of the server thread of a 1.12.2 pack
             var s = valuesSnapshot;
-            if (s == null) valuesSnapshot = s = Collections.unmodifiableList(new ArrayList<>(byName.values()));
+            long revision = mcc$namesRevision();
+            if (s == null || valuesRevision != revision) {
+                valuesSnapshot = s = Collections.unmodifiableList(new ArrayList<>(names.values()));
+                valuesRevision = revision;
+            }
             return s;
+        }
+
+        @Override
+        public synchronized java.util.Collection<V> getValuesCollection() {
+            ensureVanilla();
+            return Collections.unmodifiableSet(names.values());
         }
 
         @Override
@@ -455,7 +553,7 @@ public final class Registries1122 {
         @Override
         public synchronized Set<Map.Entry<ResourceLocation, V>> getEntries() {
             ensureVanilla();
-            return Collections.unmodifiableSet(new java.util.LinkedHashSet<>(byName.entrySet()));
+            return Collections.unmodifiableSet(names.entrySet());
         }
     }
 }
