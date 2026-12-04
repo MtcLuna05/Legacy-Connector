@@ -51,11 +51,17 @@ public final class ReflectiveEventBus {
             return null;
         }
 
+        /** Owner capture can depend on the listener's declared event type. */
+        default Object currentOwnerToken(Class<?> declaredEventType) { return currentOwnerToken(); }
+
         /** Direct listener registrations retain their owner for cleanup without wrapping their callback. */
         default Object currentDirectOwnerToken() { return currentOwnerToken(); }
 
         /** Whether this version enters the owner for a listener with this declared event type. */
         default boolean entersOwner(Class<?> declaredEventType) { return true; }
+
+        /** Some versions also enter a render context without changing the active mod. */
+        default boolean needsListenerContext(Class<?> declaredEventType) { return entersOwner(declaredEventType); }
 
         /** Whether the event context wrapper runs before cancellation/generic filtering. */
         default boolean contextBeforeFilters(Class<?> declaredEventType) { return false; }
@@ -64,6 +70,9 @@ public final class ReflectiveEventBus {
         default Object enter(Object ownerToken) {
             return null;
         }
+
+        /** Enters listener-specific context; most versions only switch the active owner. */
+        default Object enterListener(Object ownerToken, Class<?> declaredEventType) { return enter(ownerToken); }
 
         /** Applies event-specific listener context after entering its owner. */
         default void beforeInvoke(Object event, Class<?> declaredEventType, Object ownerToken) {
@@ -173,7 +182,7 @@ public final class ReflectiveEventBus {
                     MethodHandle h = MethodHandles.lookup().unreflect(m);
                     if (!statics) h = h.bindTo(target);
                     added.add(new Listener(target, m.getParameterTypes()[0], adapter.priority(sub), adapter.receiveCanceled(sub), h,
-                            m.getDeclaringClass().getName() + "." + m.getName(), genericOf(m), adapter.currentOwnerToken(), true));
+                            m.getDeclaringClass().getName() + "." + m.getName(), genericOf(m), adapter.currentOwnerToken(m.getParameterTypes()[0]), true));
                 } catch (IllegalAccessException | RuntimeException e) {
                     LOG.error("[{}] Could not access event handler {}", name, m, e);
                 }
@@ -307,8 +316,8 @@ public final class ReflectiveEventBus {
     private boolean invoke(Listener l, Object event) throws Throwable {
         boolean contextFirst = l.annotated && adapter.contextBeforeFilters(l.eventType);
         if (!contextFirst && skipped(l, event)) return false;
-        boolean enter = l.annotated && l.ownerToken != null && adapter.entersOwner(l.eventType);
-        Object previous = enter ? adapter.enter(l.ownerToken) : null;
+        boolean enter = l.annotated && l.ownerToken != null && adapter.needsListenerContext(l.eventType);
+        Object previous = enter ? adapter.enterListener(l.ownerToken, l.eventType) : null;
         try {
             if (l.annotated) adapter.beforeInvoke(event, l.eventType, l.ownerToken);
             if (contextFirst && skipped(l, event)) return false;

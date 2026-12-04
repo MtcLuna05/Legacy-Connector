@@ -159,4 +159,35 @@ class RegistryEventContext1122Test {
         bus.post(event); assertTrue(seen.isEmpty());
     }
 
+    @Test void worldRenderShiftPathPreservesPostingOwnerForOrdinaryHandlers() {
+        var bus=new EventBus(); var caller=mod("caller"); var seen=new ArrayList<ModContainer>();
+        LegacyModContainer1122.setActive(mod("registrant")); bus.register(new PlainListener(seen));
+        LegacyModContainer1122.setActive(caller);
+        try {
+            org.kylepitcock.legacyconnector.v1_12_2.client.RenderShift1122.worldLast=true;
+            bus.post(new Event());
+            assertEquals(List.of(caller),seen); assertSame(caller,LegacyModContainer1122.active());
+        } finally { org.kylepitcock.legacyconnector.v1_12_2.client.RenderShift1122.worldLast=false; }
+    }
+
+    @Test void nonOwnerRenderContextStillWrapsAnOrdinaryAnnotatedListener() {
+        var calls=new ArrayList<String>();
+        var adapter=new org.kylepitcock.legacyconnector.core.event.ReflectiveEventBus.Adapter() {
+            public Class<? extends java.lang.annotation.Annotation> subscribeAnnotation() { return SubscribeEvent.class; }
+            public Class<?> eventBaseClass() { return Event.class; }
+            public int priority(java.lang.annotation.Annotation a) { return 0; }
+            public boolean receiveCanceled(java.lang.annotation.Annotation a) { return false; }
+            public boolean isCanceled(Object event) { return ((Event) event).isCanceled(); }
+            public Object currentOwnerToken() { return "owner"; }
+            public boolean entersOwner(Class<?> declared) { return false; }
+            public boolean needsListenerContext(Class<?> declared) { return true; }
+            public Object enterListener(Object owner, Class<?> declared) { calls.add("render-enter:"+owner); return "frame"; }
+            public void exit(Object previous) { calls.add("render-exit:"+previous); }
+        };
+        var bus=new org.kylepitcock.legacyconnector.core.event.ReflectiveEventBus("render-context-test",adapter);
+        class Handler { @SubscribeEvent public void on(Event e) { calls.add("handler"); } }
+        bus.register(new Handler()); bus.post(new Event());
+        assertEquals(List.of("render-enter:owner","handler","render-exit:frame"),calls);
+    }
+
 }
