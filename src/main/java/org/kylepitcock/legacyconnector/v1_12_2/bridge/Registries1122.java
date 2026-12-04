@@ -132,12 +132,12 @@ public final class Registries1122 {
     /** A registry a mod made with RegistryBuilder. */
     @SuppressWarnings({"rawtypes", "unchecked"})
     public static synchronized <V extends IForgeRegistryEntry<V>> Reg<V> custom(ResourceLocation name, Class<V> type) {
-        return custom(name, type, null);
+        return custom(name, type, null, 0, Integer.MAX_VALUE - 1);
     }
 
     public static synchronized <V extends IForgeRegistryEntry<V>> Reg<V> custom(ResourceLocation name, Class<V> type,
-            legacyconnector.v1_12_2.net.minecraftforge.registries.IForgeRegistry.DummyFactory<V> factory) {
-        Reg<V> reg = new Reg<>(type, v -> {}, factory);
+            legacyconnector.v1_12_2.net.minecraftforge.registries.IForgeRegistry.DummyFactory<V> factory, int min, int max) {
+        Reg<V> reg = new Reg<>(type, v -> {}, factory, min, max);
         CUSTOM.add(reg);
         if (name != null) CUSTOM_NAMES.put(reg, name);
         return reg;
@@ -220,12 +220,12 @@ public final class Registries1122 {
         Consumer<Reg<V>> vanilla;
 
         Reg(Class<V> type, Consumer<V> onRegister) {
-            this(type, onRegister, null);
+            this(type, onRegister, null, 0, Integer.MAX_VALUE - 1);
         }
 
         Reg(Class<V> type, Consumer<V> onRegister,
-                legacyconnector.v1_12_2.net.minecraftforge.registries.IForgeRegistry.DummyFactory<V> factory) {
-            super(factory);
+                legacyconnector.v1_12_2.net.minecraftforge.registries.IForgeRegistry.DummyFactory<V> factory, int min, int max) {
+            super(factory, min, max);
             this.type = type;
             this.onRegister = onRegister;
         }
@@ -242,7 +242,7 @@ public final class Registries1122 {
             ResourceLocation name = value.getRegistryName();
             if (names.containsKey(name)) return;
             if (ids.containsValue(value)) throw new IllegalArgumentException("registry value already has an ID");
-            int id = availabilityMap.nextClearBit(0);
+            int id = mcc$nextRegistryId();
             names.put(name, value);
             ids.put(id, value);
             availabilityMap.set(id);
@@ -355,7 +355,7 @@ public final class Registries1122 {
             }
             Integer previousId = replacesStandIn ? ids.inverse().get(seen) : null;
             if (ids.containsValue(value)) throw new IllegalArgumentException("registry value already has an ID");
-            int id = previousId == null ? availabilityMap.nextClearBit(0) : previousId;
+            int id = previousId == null ? mcc$nextRegistryId() : previousId;
             names.put(name, value);
             if (previousId != null) ids.remove(previousId);
             ids.put(id, value);

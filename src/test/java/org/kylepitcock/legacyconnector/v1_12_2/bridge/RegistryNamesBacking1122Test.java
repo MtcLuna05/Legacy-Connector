@@ -3,10 +3,30 @@ package org.kylepitcock.legacyconnector.v1_12_2.bridge;
 import static org.junit.jupiter.api.Assertions.*;
 import legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation;
 import legacyconnector.v1_12_2.net.minecraftforge.registries.IForgeRegistryEntry;
+import legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryBuilder;
 import org.junit.jupiter.api.Test;
 
 class RegistryNamesBacking1122Test {
     private static class Entry extends IForgeRegistryEntry.Impl<Entry> {}
+
+    @Test void builderRangeIsInclusiveAndExhaustionDoesNotRegister() {
+        var registry = (Registries1122.Reg<Entry>) new RegistryBuilder<Entry>().setType(Entry.class).setIDRange(5, 6).create();
+        var one = new Entry().setRegistryName(new ResourceLocation("test:range_one"));
+        var two = new Entry().setRegistryName(new ResourceLocation("test:range_two"));
+        var three = new Entry().setRegistryName(new ResourceLocation("test:range_three"));
+        registry.register(one); registry.register(two);
+        assertEquals(5, registry.getID(one));
+        assertEquals(6, registry.getID(two));
+        assertThrows(RuntimeException.class, () -> registry.register(three));
+        assertFalse(registry.containsKey(three.getRegistryName()));
+    }
+
+    @Test void setMaxIdResetsRangeMinimum() {
+        var registry = (Registries1122.Reg<Entry>) new RegistryBuilder<Entry>().setType(Entry.class).setIDRange(5, 9).setMaxID(1).create();
+        var one = new Entry().setRegistryName(new ResourceLocation("test:max_one"));
+        registry.register(one);
+        assertEquals(0, registry.getID(one));
+    }
 
     @Test void liveEntryReplacementInvalidatesRegistrySnapshotsAndInverse() {
         var registry = new Registries1122.Reg<>(Entry.class, e -> {});

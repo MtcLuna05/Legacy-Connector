@@ -12,18 +12,31 @@ public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements
     /** Forge keeps numeric IDs and their reservation bits independently of the name index. */
     protected final com.google.common.collect.BiMap<Integer, V> ids;
     protected final java.util.BitSet availabilityMap;
+    private final int min;
+    private final int max;
 
     /** Lets subclass snapshots detect writes made directly through the registry index. */
     protected final long mcc$namesRevision() { return mcc$names.revision(); }
 
-    protected ForgeRegistry() { this(null); }
+    protected ForgeRegistry() { this(null, 0, Integer.MAX_VALUE - 1); }
 
-    protected ForgeRegistry(IForgeRegistry.DummyFactory<V> factory) {
+    protected ForgeRegistry(IForgeRegistry.DummyFactory<V> factory) { this(factory, 0, Integer.MAX_VALUE - 1); }
+
+    protected ForgeRegistry(IForgeRegistry.DummyFactory<V> factory, int min, int max) {
         this.dummyFactory = factory;
+        this.min = min;
+        this.max = max;
         this.mcc$names = new TrackedRegistryBiMap1122<>(this);
         this.names = mcc$names;
         this.ids = new TrackedRegistryBiMap1122<>(this);
         this.availabilityMap = new java.util.BitSet();
+    }
+
+    /** Forge's automatic ID selection starts at the configured minimum and includes the maximum. */
+    protected final int mcc$nextRegistryId() {
+        int id = availabilityMap.nextClearBit(min);
+        if (id > max) throw new IllegalStateException("maximum registry ID range exceeded: " + max);
+        return id;
     }
 
     /** The builder's add callbacks (called after each registration). */

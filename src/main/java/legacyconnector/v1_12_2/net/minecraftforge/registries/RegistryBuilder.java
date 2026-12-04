@@ -8,6 +8,8 @@ public class RegistryBuilder<T extends IForgeRegistryEntry<T>> {
     private ResourceLocation registryName;
     private Class<T> registryType;
     private IForgeRegistry.DummyFactory<T> dummyFactory;
+    private int minId;
+    private int maxId = Integer.MAX_VALUE - 1;
     private final java.util.List<IForgeRegistry.AddCallback<T>> addCallbacks = new java.util.ArrayList<>();
     private final java.util.List<IForgeRegistry.CreateCallback<T>> createCallbacks = new java.util.ArrayList<>();
 
@@ -22,11 +24,13 @@ public class RegistryBuilder<T extends IForgeRegistryEntry<T>> {
     }
 
     public RegistryBuilder<T> setIDRange(int min, int max) {
+        this.minId = min;
+        this.maxId = max;
         return this;
     }
 
     public RegistryBuilder<T> setMaxID(int max) {
-        return this;
+        return setIDRange(0, max);
     }
 
     public RegistryBuilder<T> setDefaultKey(ResourceLocation key) {
@@ -81,7 +85,7 @@ public class RegistryBuilder<T extends IForgeRegistryEntry<T>> {
     }
 
     public IForgeRegistry<T> create() {
-        var reg = Registries1122.custom(registryName, registryType, dummyFactory);
+        var reg = Registries1122.custom(registryName, registryType, dummyFactory, minId, maxId);
         for (var c : addCallbacks) reg.mcc$addCallback(c);
         for (var c : createCallbacks) c.onCreate(reg, RegistryManager.ACTIVE);
         return reg;
