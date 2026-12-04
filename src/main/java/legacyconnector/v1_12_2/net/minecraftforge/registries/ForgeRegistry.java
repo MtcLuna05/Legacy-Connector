@@ -75,6 +75,12 @@ public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements
         return id;
     }
 
+    protected final int mcc$selectRegistryId(int requested) {
+        int id = requested < 0 || availabilityMap.get(requested) ? availabilityMap.nextClearBit(min) : requested;
+        if (id > max) throw new IllegalStateException("maximum registry ID range exceeded: " + max);
+        return id;
+    }
+
     /** The builder's add callbacks (called after each registration). */
     private final java.util.List<IForgeRegistry.AddCallback<V>> mcc$addCallbacks = new java.util.concurrent.CopyOnWriteArrayList<>();
 
@@ -89,6 +95,9 @@ public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements
     }
 
     public abstract int getID(V value);
+
+    /** Forge's internal registration path, including an optional requested numeric ID. */
+    public abstract int add(int requestedId, V value, String owner);
 
     public abstract int getID(ResourceLocation name);
 

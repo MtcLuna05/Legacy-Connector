@@ -329,6 +329,29 @@ public final class Registries1122 {
         }
 
         @Override
+        public synchronized int add(int requestedId, V value, String owner) {
+            java.util.Objects.requireNonNull(value, "registry value");
+            ResourceLocation name = java.util.Objects.requireNonNull(value.getRegistryName(), "registry name");
+            int id = mcc$selectRegistryId(requestedId);
+            V existing = names.get(name);
+            if (existing == value) return getID(value);
+            if (existing != null) {
+                if (owner == null) throw new IllegalStateException("cannot determine owner for registry override: " + name);
+                throw new UnsupportedOperationException("registry override history is not implemented: " + name);
+            }
+            if (ids.containsValue(value)) throw new IllegalArgumentException("registry value already has an ID");
+            names.put(name, value);
+            ids.put(id, value);
+            availabilityMap.set(id);
+            mcc$recordOwner(name, value, owner);
+            valuesSnapshot = null;
+            onRegister.accept(value);
+            mcc$added(value);
+            if (value instanceof legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.EntityEntry entry) entry.mcc$registered();
+            return id;
+        }
+
+        @Override
         public synchronized void register(V value) {
             if (value == null) return; // a synthesized builder that produced nothing
             ResourceLocation name = value.getRegistryName();

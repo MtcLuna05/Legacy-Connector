@@ -9,6 +9,19 @@ import org.junit.jupiter.api.Test;
 class RegistryNamesBacking1122Test {
     private static class Entry extends IForgeRegistryEntry.Impl<Entry> {}
 
+    @Test void internalAddUsesRequestedIdOrFirstUnreservedAndRejectsOverrides() {
+        var registry = new Registries1122.Reg<>(Entry.class, e -> {});
+        var one = new Entry().setRegistryName(new ResourceLocation("test:add_one"));
+        var two = new Entry().setRegistryName(new ResourceLocation("test:add_two"));
+        assertEquals(7, registry.add(7, one, null));
+        assertEquals(0, registry.add(7, two, "example"));
+        assertEquals(7, registry.add(-1, one, null));
+        var replacement = new Entry().setRegistryName(one.getRegistryName());
+        assertThrows(IllegalStateException.class, () -> registry.add(-1, replacement, null));
+        assertThrows(UnsupportedOperationException.class, () -> registry.add(-1, replacement, "example"));
+        assertSame(one, registry.getValue(7));
+    }
+
     @Test void copiedIndexesPreserveReservationsAndAreIndependent() {
         var registry = new Registries1122.Reg<>(Entry.class, e -> {});
         var one = new Entry().setRegistryName(new ResourceLocation("test:copy_one"));
