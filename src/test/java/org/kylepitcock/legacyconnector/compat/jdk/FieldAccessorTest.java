@@ -73,4 +73,20 @@ class FieldAccessorTest {
 
     static final class StringHolder { String value; }
 
+    static final class Synced implements ReflectionCompat.FieldSync {
+        float value;
+        @Override public void mcc$beforeFieldRead(Field field) { value = 12.5F; }
+        @Override public void mcc$afterFieldWrite(Field field) { }
+    }
+
+    @Test
+    void readsSyncLegacyFieldsBeforeBoxedAndWidenedPrimitiveAccess() throws Exception {
+        var field = Synced.class.getDeclaredField("value");
+        var accessor = ReflectionFactory.getReflectionFactory().newFieldAccessor(field, false);
+        var target = new Synced();
+        assertEquals(12.5F, accessor.get(target));
+        target.value = 0;
+        assertEquals(12.5D, accessor.getDouble(target));
+    }
+
 }
