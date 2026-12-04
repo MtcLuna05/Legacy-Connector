@@ -13,6 +13,12 @@ public class RegistryManager {
 
     private final String name;
     private volatile Map<ResourceLocation, ForgeRegistry<?>> staged = Map.of();
+    private final ThreadLocal<Map<ResourceLocation, ForgeRegistry<?>>> staging = new ThreadLocal<>();
+
+    private Map<ResourceLocation, ForgeRegistry<?>> mcc$visibleStage() {
+        var building = staging.get();
+        return building == null ? staged : building;
+    }
 
     public RegistryManager(String name) {
         this.name = name;
@@ -46,16 +52,26 @@ public class RegistryManager {
             var key = org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.customName(registry);
             if (key != null && source.putIfAbsent(key, registry) != null) throw new IllegalStateException("duplicate registry name " + key);
         }
+        mcc$capture(source);
+    }
+
+    /** Replay callbacks see this thread's staged registries; other threads see the last complete stage. */
+    public void mcc$capture(Map<ResourceLocation, ? extends IForgeRegistry<?>> source) {
+        if (this == ACTIVE || staging.get() != null) throw new IllegalStateException("invalid nested registry capture");
         var result = new LinkedHashMap<ResourceLocation, ForgeRegistry<?>>();
-        for (var entry : source.entrySet()) {
-            if (!(entry.getValue() instanceof org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.Reg<?> registry)) {
-                throw new IllegalStateException("cannot replay registry " + entry.getKey());
+        staging.set(result);
+        try {
+            for (var entry : source.entrySet()) {
+                if (!(entry.getValue() instanceof org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.Reg<?> registry)) {
+                    throw new IllegalStateException("cannot replay registry " + entry.getKey());
+                }
+                var copied = registry.mcc$replayForStage(this, value -> result.put(entry.getKey(), value));
+                copied.freeze();
             }
-            var copied = registry.mcc$replayForStage(this);
-            copied.freeze();
-            result.put(entry.getKey(), copied);
+            mcc$publishStage(result);
+        } finally {
+            staging.remove();
         }
-        mcc$publishStage(result);
     }
 
     private static Map<ResourceLocation, IForgeRegistry<?>> vanilla() {
@@ -77,7 +93,7 @@ public class RegistryManager {
     @SuppressWarnings("unchecked")
     public <V extends IForgeRegistryEntry<V>> ForgeRegistry<V> getRegistry(ResourceLocation key) {
         if (key == null) return null;
-        if (this != ACTIVE) return (ForgeRegistry<V>) staged.get(key);
+        if (this != ACTIVE) return (ForgeRegistry<V>) mcc$visibleStage().get(key);
         IForgeRegistry<?> reg = vanilla().get(key);
         if (reg == null) {
             for (var custom : org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.customRegistries()) {
@@ -89,7 +105,7 @@ public class RegistryManager {
 
     public <V extends IForgeRegistryEntry<V>> IForgeRegistry<V> getRegistry(Class<? super V> cls) {
         if (this != ACTIVE) {
-            for (var registry : staged.values()) if (registry.getRegistrySuperType() == cls) {
+            for (var registry : mcc$visibleStage().values()) if (registry.getRegistrySuperType() == cls) {
                 @SuppressWarnings("unchecked") IForgeRegistry<V> found = (IForgeRegistry<V>) registry;
                 return found;
             }
@@ -102,7 +118,7 @@ public class RegistryManager {
 
     public <V extends IForgeRegistryEntry<V>> ResourceLocation getName(IForgeRegistry<V> reg) {
         if (this != ACTIVE) {
-            for (var e : staged.entrySet()) if (e.getValue() == reg) return e.getKey();
+            for (var e : mcc$visibleStage().entrySet()) if (e.getValue() == reg) return e.getKey();
             return null;
         }
         for (var e : vanilla().entrySet()) if (e.getValue() == reg) return e.getKey();
@@ -115,7 +131,7 @@ public class RegistryManager {
         if (this == ACTIVE) {
             for (var e : vanilla().entrySet()) out.put(e.getKey(), e.getValue().getKeys());
         } else {
-            for (var e : staged.entrySet()) out.put(e.getKey(), e.getValue().getKeys());
+            for (var e : mcc$visibleStage().entrySet()) out.put(e.getKey(), e.getValue().getKeys());
         }
         return out;
     }

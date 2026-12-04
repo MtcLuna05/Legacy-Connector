@@ -250,9 +250,14 @@ public final class Registries1122 {
 
         /** Experimental Forge-style replay into a new stage; aliases and native registration are not covered yet. */
         public synchronized Reg<V> mcc$replayForStage(legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager stage) {
+            return mcc$replayForStage(stage, value -> {});
+        }
+
+        public synchronized Reg<V> mcc$replayForStage(legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager stage, java.util.function.Consumer<Reg<V>> beforeCallbacks) {
             ensureVanilla();
             var copy = new Reg<>(type, v -> {}, mcc$dummyFactory(), mcc$minId(), mcc$maxId(), stage);
             mcc$copyCallbacksTo(copy);
+            beforeCallbacks.accept(copy);
             copy.mcc$created();
             copy.mcc$cleared();
             for (var entry : names.entrySet()) {

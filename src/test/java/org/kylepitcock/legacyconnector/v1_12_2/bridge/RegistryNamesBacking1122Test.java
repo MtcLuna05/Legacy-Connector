@@ -8,6 +8,48 @@ import org.junit.jupiter.api.Test;
 
 class RegistryNamesBacking1122Test {
     private static class Entry extends IForgeRegistryEntry.Impl<Entry> {}
+    private static class OtherEntry extends IForgeRegistryEntry.Impl<OtherEntry> {}
+
+    @Test void stageCallbacksSeeTheirOwnAndPreviouslyReplayedRegistries() throws Exception {
+        var stage = new legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager("COPY");
+        var firstKey = new ResourceLocation("test:first");
+        var secondKey = new ResourceLocation("test:second");
+        var first = new Registries1122.Reg<>(Entry.class, e -> {});
+        var second = new Registries1122.Reg<>(OtherEntry.class, e -> {});
+        var observations = new java.util.ArrayList<String>();
+        first.mcc$addCreateCallback((r, s) -> {
+            assertSame(r, s.getRegistry(firstKey));
+            assertSame(r, s.getRegistry(Entry.class));
+            assertNull(java.util.concurrent.CompletableFuture.supplyAsync(() -> s.getRegistry(firstKey)).join());
+            observations.add("first");
+        });
+        second.mcc$addCreateCallback((r, s) -> {
+            assertSame(r, s.getRegistry(secondKey));
+            assertNotNull(s.getRegistry(firstKey));
+            observations.add("second");
+        });
+        var source = new java.util.LinkedHashMap<ResourceLocation, legacyconnector.v1_12_2.net.minecraftforge.registries.IForgeRegistry<?>>();
+        source.put(firstKey, first);
+        source.put(secondKey, second);
+        stage.mcc$capture(source);
+        assertEquals(java.util.List.of("first", "second"), observations);
+        assertNotNull(stage.getRegistry(firstKey));
+        assertNotNull(stage.getRegistry(secondKey));
+    }
+
+    @Test void failedStageReplayKeepsPreviouslyPublishedStage() {
+        var stage = new legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager("COPY");
+        var key = new ResourceLocation("test:entries");
+        var old = new Registries1122.Reg<>(Entry.class, e -> {}).mcc$replayForStage(stage);
+        stage.mcc$publishStage(java.util.Map.of(key, old));
+        var failing = new Registries1122.Reg<>(Entry.class, e -> {});
+        failing.mcc$addCreateCallback((r, s) -> {
+            assertSame(r, s.getRegistry(key));
+            throw new IllegalStateException("expected test failure");
+        });
+        assertThrows(IllegalStateException.class, () -> stage.mcc$capture(java.util.Map.of(key, failing)));
+        assertSame(old, stage.getRegistry(key));
+    }
 
     @Test void freezeRejectsMutationUntilUnfrozen() {
         var registry = new Registries1122.Reg<>(Entry.class, e -> {});
