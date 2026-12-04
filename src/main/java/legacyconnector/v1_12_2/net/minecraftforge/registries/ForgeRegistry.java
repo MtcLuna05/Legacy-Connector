@@ -140,6 +140,10 @@ public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements
 
     public abstract int getID(V value);
 
+    // Forge declares these on the concrete target; legacy mixins shadow them on ForgeRegistry itself.
+    @Override public abstract void register(V value);
+    @Override public abstract V remove(ResourceLocation name);
+
     @Override public boolean isLocked() { return isFrozen; }
     public void freeze() { isFrozen = true; }
     @Override public void unfreeze() { isFrozen = false; }

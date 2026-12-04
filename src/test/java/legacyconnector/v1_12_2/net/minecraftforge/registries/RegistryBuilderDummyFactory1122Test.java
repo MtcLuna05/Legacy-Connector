@@ -8,6 +8,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class RegistryBuilderDummyFactory1122Test {
     private static class Entry extends IForgeRegistryEntry.Impl<Entry> {}
 
+    @Test void forgeRegistryDeclaresLegacyMixinShadowMethods() throws Exception {
+        // Mixins target ForgeRegistry itself, while the implementation lives in Reg.
+        assertEquals(void.class, ForgeRegistry.class.getDeclaredMethod("register", IForgeRegistryEntry.class).getReturnType());
+        assertEquals(IForgeRegistryEntry.class, ForgeRegistry.class.getDeclaredMethod("remove", ResourceLocation.class).getReturnType());
+        assertEquals(void.class, ForgeRegistry.class.getDeclaredMethod("unfreeze").getReturnType());
+        assertEquals(IForgeRegistryEntry.class, ForgeRegistry.class.getDeclaredMethod("getValue", int.class).getReturnType());
+        assertEquals(int.class, ForgeRegistry.class.getDeclaredMethod("add", int.class, IForgeRegistryEntry.class, String.class).getReturnType());
+    }
+
     @Test void exposesConfiguredFactoryBeforeCreateCallback() throws Exception {
         var expected = new Entry().setRegistryName(new ResourceLocation("test:missing"));
         IForgeRegistry.DummyFactory<Entry> factory = name -> expected;
