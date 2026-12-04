@@ -29,6 +29,27 @@ class RegistryEventContext1122Test {
     }
     @AfterEach void clearOwner() { LegacyModContainer1122.setActive(null); }
 
+    static final class ModelListener {
+        final List<String> seen;
+        ModelListener(List<String> seen) { this.seen = seen; }
+        @SubscribeEvent public void on(legacyconnector.v1_12_2.net.minecraftforge.client.event.ModelRegistryEvent event) {
+            seen.add(legacyconnector.v1_12_2.net.minecraftforge.fml.common.Loader.instance().activeModContainer().getModId());
+        }
+    }
+
+    @Test void modelRegistryListenersUseRegistrationOwnerAndRestoreCaller() {
+        var first = mod("first"); var second = mod("second"); var caller = mod("caller");
+        var bus = new EventBus(); var seen = new ArrayList<String>();
+        LegacyModContainer1122.setActive(first); bus.register(new ModelListener(seen));
+        LegacyModContainer1122.setActive(second); bus.register(new ModelListener(seen));
+        LegacyModContainer1122.setActive(caller);
+        var event = new legacyconnector.v1_12_2.net.minecraftforge.client.event.ModelRegistryEvent();
+        assertInstanceOf(IContextSetter.class, event);
+        bus.post(event);
+        assertEquals(List.of("first", "second"), seen);
+        assertSame(caller, LegacyModContainer1122.active());
+    }
+
     @Test void registerEventInheritsForgeNoOpSetterWithoutChangingActiveMod() {
         var first=mod("first"); var other=mod("other");
         LegacyModContainer1122.setActive(first);
