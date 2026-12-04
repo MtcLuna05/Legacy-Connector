@@ -257,8 +257,8 @@ public final class Registries1122 {
             ensureVanilla();
             var copy = new Reg<>(type, v -> {}, mcc$dummyFactory(), mcc$minId(), mcc$maxId(), stage);
             mcc$copyCallbacksTo(copy);
-            beforeCallbacks.accept(copy);
             copy.mcc$created();
+            beforeCallbacks.accept(copy);
             copy.mcc$cleared();
             for (var entry : names.entrySet()) {
                 Integer id = ids.inverse().get(entry.getValue());

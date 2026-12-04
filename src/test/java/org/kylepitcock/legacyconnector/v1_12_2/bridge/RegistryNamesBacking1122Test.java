@@ -18,12 +18,16 @@ class RegistryNamesBacking1122Test {
         var second = new Registries1122.Reg<>(OtherEntry.class, e -> {});
         var observations = new java.util.ArrayList<String>();
         first.mcc$addCreateCallback((r, s) -> {
+            assertNull(s.getRegistry(firstKey));
+            observations.add("first:create");
+        });
+        first.mcc$addClearCallback((r, s) -> {
             assertSame(r, s.getRegistry(firstKey));
             assertSame(r, s.getRegistry(Entry.class));
             assertNull(java.util.concurrent.CompletableFuture.supplyAsync(() -> s.getRegistry(firstKey)).join());
-            observations.add("first");
+            observations.add("first:clear");
         });
-        second.mcc$addCreateCallback((r, s) -> {
+        second.mcc$addClearCallback((r, s) -> {
             assertSame(r, s.getRegistry(secondKey));
             assertNotNull(s.getRegistry(firstKey));
             observations.add("second");
@@ -32,7 +36,7 @@ class RegistryNamesBacking1122Test {
         source.put(firstKey, first);
         source.put(secondKey, second);
         stage.mcc$capture(source);
-        assertEquals(java.util.List.of("first", "second"), observations);
+        assertEquals(java.util.List.of("first:create", "first:clear", "second"), observations);
         assertNotNull(stage.getRegistry(firstKey));
         assertNotNull(stage.getRegistry(secondKey));
     }
@@ -43,7 +47,7 @@ class RegistryNamesBacking1122Test {
         var old = new Registries1122.Reg<>(Entry.class, e -> {}).mcc$replayForStage(stage);
         stage.mcc$publishStage(java.util.Map.of(key, old));
         var failing = new Registries1122.Reg<>(Entry.class, e -> {});
-        failing.mcc$addCreateCallback((r, s) -> {
+        failing.mcc$addClearCallback((r, s) -> {
             assertSame(r, s.getRegistry(key));
             throw new IllegalStateException("expected test failure");
         });
