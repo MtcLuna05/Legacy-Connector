@@ -225,16 +225,53 @@ public final class Registries1122 {
 
         Reg(Class<V> type, Consumer<V> onRegister,
                 legacyconnector.v1_12_2.net.minecraftforge.registries.IForgeRegistry.DummyFactory<V> factory, int min, int max) {
-            super(factory, min, max);
+            this(type, onRegister, factory, min, max, legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager.ACTIVE);
+        }
+
+        Reg(Class<V> type, Consumer<V> onRegister,
+                legacyconnector.v1_12_2.net.minecraftforge.registries.IForgeRegistry.DummyFactory<V> factory, int min, int max,
+                legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager stage) {
+            super(factory, min, max, stage, type);
             this.type = type;
             this.onRegister = onRegister;
         }
 
         /** Experimental index-only copy; lifecycle stages must also preserve Forge callbacks and slave maps. */
         synchronized Reg<V> mcc$copyIndexes() {
+            return mcc$copyIndexes(legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager.ACTIVE);
+        }
+
+        synchronized Reg<V> mcc$copyIndexes(legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager stage) {
             ensureVanilla();
-            var copy = new Reg<>(type, v -> {}, mcc$dummyFactory(), mcc$minId(), mcc$maxId());
+            var copy = new Reg<>(type, v -> {}, mcc$dummyFactory(), mcc$minId(), mcc$maxId(), stage);
             mcc$copyIndexesTo(copy);
+            return copy;
+        }
+
+        /** Experimental Forge-style replay into a new stage; aliases and native registration are not covered yet. */
+        synchronized Reg<V> mcc$replayForStage(legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager stage) {
+            ensureVanilla();
+            var copy = new Reg<>(type, v -> {}, mcc$dummyFactory(), mcc$minId(), mcc$maxId(), stage);
+            mcc$copyCallbacksTo(copy);
+            copy.mcc$created();
+            copy.mcc$cleared();
+            for (var entry : names.entrySet()) {
+                Integer id = ids.inverse().get(entry.getValue());
+                if (id == null) throw new IllegalStateException("registry entry has no ID: " + entry.getKey());
+                var previous = overrides.get(entry.getKey());
+                if (previous.isEmpty()) {
+                    copy.add(id, entry.getValue(), null);
+                } else {
+                    for (V value : previous) {
+                        String owner = mcc$ownerOf(value);
+                        if (owner == null) throw new IllegalStateException("registry override has no owner: " + entry.getKey());
+                        copy.add(id, value, owner);
+                    }
+                    String owner = mcc$ownerOf(entry.getValue());
+                    if (owner == null) throw new IllegalStateException("registry entry has no owner: " + entry.getKey());
+                    copy.add(id, entry.getValue(), owner);
+                }
+            }
             return copy;
         }
 
@@ -271,6 +308,7 @@ public final class Registries1122 {
                     // stays untyped: its event is not posted
                 }
             }
+            superType = type;
         }
 
         /** The immutable value list remains cached until the live name map changes. */
@@ -350,7 +388,7 @@ public final class Registries1122 {
                 previous.remove(value);
                 @SuppressWarnings("unchecked")
                 var delegated = (IForgeRegistryEntry.Impl<V>) existing;
-                delegated.mcc$redirectDelegate(value);
+                if (stage == legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager.ACTIVE) delegated.mcc$redirectDelegate(value);
             }
             valuesSnapshot = null;
             onRegister.accept(value);

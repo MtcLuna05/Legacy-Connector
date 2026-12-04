@@ -9,6 +9,44 @@ import org.junit.jupiter.api.Test;
 class RegistryNamesBacking1122Test {
     private static class Entry extends IForgeRegistryEntry.Impl<Entry> {}
 
+    @Test void stageReplayCreatesClearsAndReplaysOverrideCallbacksInOrder() {
+        var calls = new java.util.ArrayList<String>();
+        var builder = new RegistryBuilder<Entry>().setType(Entry.class)
+                .add((legacyconnector.v1_12_2.net.minecraftforge.registries.IForgeRegistry.CreateCallback<Entry>)
+                        (r, s) -> calls.add(s.getName() + ":create"))
+                .add((legacyconnector.v1_12_2.net.minecraftforge.registries.IForgeRegistry.ClearCallback<Entry>)
+                        (r, s) -> calls.add(s.getName() + ":clear"))
+                .add((legacyconnector.v1_12_2.net.minecraftforge.registries.IForgeRegistry.AddCallback<Entry>)
+                        (r, s, id, value, old) -> calls.add(s.getName() + ":add:" + id + ":" + (old != null)));
+        var registry = (Registries1122.Reg<Entry>) builder.create();
+        var original = new Entry().setRegistryName(new ResourceLocation("test:replay"));
+        var replacement = new Entry().setRegistryName(original.getRegistryName());
+        registry.add(4, original, "first");
+        registry.add(4, replacement, "second");
+        calls.clear();
+        var stage = new legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager("COPY");
+        var copy = registry.mcc$replayForStage(stage);
+        assertEquals(java.util.List.of("COPY:create", "COPY:clear", "COPY:add:4:false", "COPY:add:4:true"), calls);
+        assertSame(replacement, copy.getValue(4));
+        assertSame(replacement, original.delegate.get());
+    }
+
+    @Test void stageCopyReportsItsOwnStageAndDoesNotRedirectActiveDelegate() {
+        var registry = new Registries1122.Reg<>(Entry.class, e -> {});
+        var original = new Entry().setRegistryName(new ResourceLocation("test:stage"));
+        registry.register(original);
+        var stage = new legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager("TEST_STAGE");
+        var copy = registry.mcc$copyIndexes(stage);
+        var seenStages = new java.util.ArrayList<legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager>();
+        copy.mcc$addCallback((r, s, id, value, old) -> seenStages.add(s));
+        var replacement = new Entry().setRegistryName(original.getRegistryName());
+        copy.add(-1, replacement, "owner");
+        assertSame(original, original.delegate.get());
+        assertSame(original, registry.getValue(original.getRegistryName()));
+        assertSame(replacement, copy.getValue(original.getRegistryName()));
+        assertEquals(java.util.List.of(stage), seenStages);
+    }
+
     @Test void internalAddUsesRequestedIdAndTracksOwnedOverrides() {
         var registry = new Registries1122.Reg<>(Entry.class, e -> {});
         var one = new Entry().setRegistryName(new ResourceLocation("test:add_one"));

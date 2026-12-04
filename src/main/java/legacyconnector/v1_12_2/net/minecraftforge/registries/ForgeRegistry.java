@@ -14,6 +14,8 @@ public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements
     protected final com.google.common.collect.BiMap<OverrideOwner, V> owners;
     protected final com.google.common.collect.ListMultimap<ResourceLocation, V> overrides = com.google.common.collect.ArrayListMultimap.create();
     protected final java.util.BitSet availabilityMap;
+    protected final RegistryManager stage;
+    protected Class<V> superType;
     private final int min;
     private final int max;
 
@@ -25,7 +27,13 @@ public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements
     protected ForgeRegistry(IForgeRegistry.DummyFactory<V> factory) { this(factory, 0, Integer.MAX_VALUE - 1); }
 
     protected ForgeRegistry(IForgeRegistry.DummyFactory<V> factory, int min, int max) {
+        this(factory, min, max, RegistryManager.ACTIVE, null);
+    }
+
+    protected ForgeRegistry(IForgeRegistry.DummyFactory<V> factory, int min, int max, RegistryManager stage, Class<V> superType) {
         this.dummyFactory = factory;
+        this.stage = java.util.Objects.requireNonNull(stage);
+        this.superType = superType;
         this.min = min;
         this.max = max;
         this.mcc$names = new TrackedRegistryBiMap1122<>(this);
@@ -85,9 +93,38 @@ public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements
 
     /** The builder's add callbacks (called after each registration). */
     private final java.util.List<IForgeRegistry.AddCallback<V>> mcc$addCallbacks = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final java.util.List<IForgeRegistry.CreateCallback<V>> mcc$createCallbacks = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final java.util.List<IForgeRegistry.ClearCallback<V>> mcc$clearCallbacks = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     public void mcc$addCallback(IForgeRegistry.AddCallback<V> callback) {
         if (callback != null) mcc$addCallbacks.add(callback);
+    }
+
+    public void mcc$addCreateCallback(IForgeRegistry.CreateCallback<V> callback) {
+        if (callback != null) mcc$createCallbacks.add(callback);
+    }
+
+    public void mcc$addClearCallback(IForgeRegistry.ClearCallback<V> callback) {
+        if (callback != null) mcc$clearCallbacks.add(callback);
+    }
+
+    public final void mcc$created() {
+        for (var callback : mcc$createCallbacks) callback.onCreate(this, stage);
+    }
+
+    protected final void mcc$cleared() {
+        for (var callback : mcc$clearCallbacks) callback.onClear(this, stage);
+    }
+
+    protected final void mcc$copyCallbacksTo(ForgeRegistry<V> target) {
+        target.mcc$addCallbacks.addAll(mcc$addCallbacks);
+        target.mcc$createCallbacks.addAll(mcc$createCallbacks);
+        target.mcc$clearCallbacks.addAll(mcc$clearCallbacks);
+    }
+
+    protected final String mcc$ownerOf(V value) {
+        OverrideOwner owner = owners.inverse().get(value);
+        return owner == null ? null : owner.owner;
     }
 
     /** Tells the add callbacks about a registered entry. */
@@ -97,7 +134,7 @@ public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements
 
     protected void mcc$added(V value, V oldValue) {
         if (mcc$addCallbacks.isEmpty()) return;
-        for (IForgeRegistry.AddCallback<V> c : mcc$addCallbacks) c.onAdd(this, RegistryManager.ACTIVE, getID(value), value, oldValue);
+        for (IForgeRegistry.AddCallback<V> c : mcc$addCallbacks) c.onAdd(this, stage, getID(value), value, oldValue);
     }
 
     public abstract int getID(V value);
