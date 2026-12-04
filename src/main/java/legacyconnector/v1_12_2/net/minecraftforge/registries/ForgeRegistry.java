@@ -16,6 +16,7 @@ public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements
     protected final java.util.BitSet availabilityMap;
     protected final RegistryManager stage;
     protected Class<V> superType;
+    private volatile boolean isFrozen;
     private final int min;
     private final int max;
 
@@ -138,6 +139,10 @@ public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements
     }
 
     public abstract int getID(V value);
+
+    @Override public boolean isLocked() { return isFrozen; }
+    public void freeze() { isFrozen = true; }
+    @Override public void unfreeze() { isFrozen = false; }
 
     /** Forge's internal registration path, including an optional requested numeric ID. */
     public abstract int add(int requestedId, V value, String owner);

@@ -343,16 +343,8 @@ public final class Registries1122 {
         }
 
         @Override
-        public boolean isLocked() {
-            return false;
-        }
-
-        @Override
-        public void unfreeze() {
-        }
-
-        @Override
         public synchronized V remove(ResourceLocation key) {
+            if (isLocked()) throw new IllegalStateException("registry is frozen");
             V v = names.remove(key);
             if (v != null && ids.inverse().remove(v) == null)
                 throw new IllegalStateException("Removed a registry entry without an ID: " + key);
@@ -378,6 +370,7 @@ public final class Registries1122 {
                 id = getID(existing);
             }
             if (ids.containsValue(value)) throw new IllegalArgumentException("registry value already has an ID");
+            if (isLocked()) throw new IllegalStateException("registry is frozen");
             names.put(name, value);
             ids.put(id, value);
             availabilityMap.set(id);
@@ -434,6 +427,7 @@ public final class Registries1122 {
             Integer previousId = replacesStandIn ? ids.inverse().get(seen) : null;
             if (ids.containsValue(value)) throw new IllegalArgumentException("registry value already has an ID");
             int id = previousId == null ? mcc$nextRegistryId() : previousId;
+            if (isLocked()) throw new IllegalStateException("registry is frozen");
             names.put(name, value);
             if (previousId != null) ids.remove(previousId);
             ids.put(id, value);

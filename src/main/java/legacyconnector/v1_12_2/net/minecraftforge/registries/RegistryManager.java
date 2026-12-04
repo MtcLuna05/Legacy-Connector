@@ -51,7 +51,9 @@ public class RegistryManager {
             if (!(entry.getValue() instanceof org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.Reg<?> registry)) {
                 throw new IllegalStateException("cannot replay registry " + entry.getKey());
             }
-            result.put(entry.getKey(), registry.mcc$replayForStage(this));
+            var copied = registry.mcc$replayForStage(this);
+            copied.freeze();
+            result.put(entry.getKey(), copied);
         }
         mcc$publishStage(result);
     }

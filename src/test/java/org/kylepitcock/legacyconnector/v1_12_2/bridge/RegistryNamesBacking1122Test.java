@@ -9,6 +9,22 @@ import org.junit.jupiter.api.Test;
 class RegistryNamesBacking1122Test {
     private static class Entry extends IForgeRegistryEntry.Impl<Entry> {}
 
+    @Test void freezeRejectsMutationUntilUnfrozen() {
+        var registry = new Registries1122.Reg<>(Entry.class, e -> {});
+        var first = new Entry().setRegistryName(new ResourceLocation("test:frozen_first"));
+        var second = new Entry().setRegistryName(new ResourceLocation("test:frozen_second"));
+        registry.register(first);
+        registry.freeze();
+        assertTrue(registry.isLocked());
+        assertThrows(IllegalStateException.class, () -> registry.register(second));
+        assertThrows(IllegalStateException.class, () -> registry.add(-1, second, null));
+        assertThrows(IllegalStateException.class, () -> registry.remove(first.getRegistryName()));
+        assertEquals(0, registry.add(-1, first, null));
+        registry.unfreeze();
+        registry.register(second);
+        assertSame(second, registry.getValue(second.getRegistryName()));
+    }
+
     @Test void stageManagerPublishesDistinctRegistryByNameAndExactType() {
         var stage = new legacyconnector.v1_12_2.net.minecraftforge.registries.RegistryManager("COPY");
         var active = new Registries1122.Reg<>(Entry.class, e -> {});
