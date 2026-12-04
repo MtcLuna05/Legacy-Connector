@@ -360,6 +360,8 @@ public final class Platform1122 implements LegacyPlatform {
     /** The capabilities Forge itself registers exist before any mod's preInit. */
     @Override
     public void beforePreInit() {
+        // Forge populated the vanilla registries before mods indexed them during preInit.
+        org.kylepitcock.legacyconnector.v1_12_2.bridge.Vanilla1122.ensureLoaded();
         org.kylepitcock.legacyconnector.v1_12_2.bridge.OreDictionaryMigrations1122.load();
         org.kylepitcock.legacyconnector.compat.groovyscript.GroovyScript1122Compat.prepareLegacyDecompiler();
         org.kylepitcock.legacyconnector.compat.Compat1122.beforePreInit();
