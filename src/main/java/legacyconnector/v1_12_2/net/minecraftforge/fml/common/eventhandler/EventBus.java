@@ -45,6 +45,13 @@ public class EventBus {
         }
 
         @Override
+        public void beforeInvoke(Object event, Class<?> declaredEventType, Object ownerToken) {
+            if (IContextSetter.class.isAssignableFrom(declaredEventType) && event instanceof IContextSetter setter) {
+                setter.setModContainer((ModContainer) ownerToken);
+            }
+        }
+
+        @Override
         public void exit(Object saved) {
             if (saved instanceof Shifted shifted) {
                 org.kylepitcock.legacyconnector.v1_12_2.client.ClientEvents1122.exitOwner(true);

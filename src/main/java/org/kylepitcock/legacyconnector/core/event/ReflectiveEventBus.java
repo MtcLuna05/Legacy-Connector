@@ -56,6 +56,10 @@ public final class ReflectiveEventBus {
             return null;
         }
 
+        /** Applies event-specific listener context after entering its owner. */
+        default void beforeInvoke(Object event, Class<?> declaredEventType, Object ownerToken) {
+        }
+
         default void exit(Object previous) {
         }
     }
@@ -265,6 +269,7 @@ public final class ReflectiveEventBus {
             if (l.generic != null && event instanceof GenericEventType g && g.mcc$genericType() != l.generic) continue;
             Object previousOwner = l.ownerToken == null ? null : adapter.enter(l.ownerToken);
             try {
+                adapter.beforeInvoke(event, l.eventType, l.ownerToken);
                 if (TRACE_HANDLERS != null && l.name.contains(TRACE_HANDLERS) && traceCount++ < 60) {
                     LOG.info("[{}] Legacy handler {} runs for {}", name, l.name, event.getClass().getName());
                 }

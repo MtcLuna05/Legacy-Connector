@@ -4,7 +4,8 @@ import legacyconnector.v1_12_2.net.minecraftforge.fml.common.eventhandler.Generi
 import legacyconnector.v1_12_2.net.minecraftforge.registries.IForgeRegistry;
 import legacyconnector.v1_12_2.net.minecraftforge.registries.IForgeRegistryEntry;
 
-public class RegistryEvent<T extends IForgeRegistryEntry<T>> extends GenericEvent<T> {
+public class RegistryEvent<T extends IForgeRegistryEntry<T>> extends GenericEvent<T>
+        implements legacyconnector.v1_12_2.net.minecraftforge.fml.common.eventhandler.IContextSetter {
     protected RegistryEvent(Class<T> type) {
         super(type);
     }
@@ -39,6 +40,7 @@ public class RegistryEvent<T extends IForgeRegistryEntry<T>> extends GenericEven
             return registry;
         }
 
+        @Override
         public void setModContainer(legacyconnector.v1_12_2.net.minecraftforge.fml.common.ModContainer mod) {
             this.activeMod = mod;
         }
