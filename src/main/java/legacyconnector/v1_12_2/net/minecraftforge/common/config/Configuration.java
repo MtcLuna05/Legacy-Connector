@@ -544,16 +544,24 @@ public class Configuration {
             if (line.startsWith("﻿")) line = line.substring(1);
             String trimmed = line.trim();
             if (list != null) {
-                if (trimmed.equals(">")) {
+                if (trimmed.startsWith(">")) {
                     Property prop = new Property(listName, list.toArray(new String[0]), type, true);
                     current.put(listName, prop);
                     list = null;
                     listName = null;
+                    // Forge continues parsing any text after the closing delimiter.
+                    trimmed = trimmed.substring(1).trim();
+                    while (trimmed.startsWith("}")) {
+                        if (current == null) throw new RuntimeException("Config file corrupt, attempted to close too many categories '" + fileName + ":" + lineNum + "'");
+                        current = current.parent;
+                        trimmed = trimmed.substring(1).trim();
+                    }
+                    if (trimmed.isEmpty()) continue;
                 } else {
                     // Forge treats every line inside a list as an element, including an empty string.
                     list.add(trimmed);
+                    continue;
                 }
-                continue;
             }
             if (trimmed.isEmpty() || trimmed.startsWith("#")) {
                 if (trimmed.startsWith("# configuration version:") || trimmed.startsWith("~CONFIG_VERSION:")) {
