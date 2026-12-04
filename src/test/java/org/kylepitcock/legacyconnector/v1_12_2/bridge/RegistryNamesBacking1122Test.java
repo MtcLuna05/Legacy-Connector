@@ -9,6 +9,42 @@ import org.junit.jupiter.api.Test;
 class RegistryNamesBacking1122Test {
     private static class Entry extends IForgeRegistryEntry.Impl<Entry> {}
 
+    @Test void ownerIndexUsesNameNamespaceAndSurvivesOrdinaryRemove() throws Exception {
+        var registry = new Registries1122.Reg<>(Entry.class, e -> {});
+        var entry = new Entry().setRegistryName(new ResourceLocation("example:one"));
+        registry.register(entry);
+        var field = legacyconnector.v1_12_2.net.minecraftforge.registries.ForgeRegistry.class.getDeclaredField("owners");
+        field.setAccessible(true);
+        var owners = (com.google.common.collect.BiMap<?, ?>) field.get(registry);
+        var owner = owners.inverse().get(entry);
+        var ownerField = owner.getClass().getDeclaredField("owner");
+        ownerField.setAccessible(true);
+        assertEquals("example", ownerField.get(owner));
+        registry.remove(entry.getRegistryName());
+        assertSame(owner, owners.inverse().get(entry));
+    }
+
+    @Test void ownerIndexUsesActiveModInsteadOfNameNamespace() throws Exception {
+        var loader = legacyconnector.v1_12_2.net.minecraftforge.fml.common.Loader.instance();
+        var previous = loader.activeModContainer();
+        var metadata = new legacyconnector.v1_12_2.net.minecraftforge.fml.common.ModMetadata();
+        metadata.modId = "OwnerMod";
+        try {
+            loader.setActiveModContainer(new legacyconnector.v1_12_2.net.minecraftforge.fml.common.DummyModContainer(metadata));
+            var registry = new Registries1122.Reg<>(Entry.class, e -> {});
+            var entry = new Entry().setRegistryName(new ResourceLocation("other:one"));
+            registry.register(entry);
+            var field = legacyconnector.v1_12_2.net.minecraftforge.registries.ForgeRegistry.class.getDeclaredField("owners");
+            field.setAccessible(true);
+            var owner = ((com.google.common.collect.BiMap<?, ?>) field.get(registry)).inverse().get(entry);
+            var ownerField = owner.getClass().getDeclaredField("owner");
+            ownerField.setAccessible(true);
+            assertEquals("ownermod", ownerField.get(owner));
+        } finally {
+            loader.setActiveModContainer(previous);
+        }
+    }
+
     @Test void builderRangeIsInclusiveAndExhaustionDoesNotRegister() {
         var registry = (Registries1122.Reg<Entry>) new RegistryBuilder<Entry>().setType(Entry.class).setIDRange(5, 6).create();
         var one = new Entry().setRegistryName(new ResourceLocation("test:range_one"));

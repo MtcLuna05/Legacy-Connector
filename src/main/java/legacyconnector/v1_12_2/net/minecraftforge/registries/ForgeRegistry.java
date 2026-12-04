@@ -11,6 +11,7 @@ public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements
     private final TrackedRegistryBiMap1122<ResourceLocation, V> mcc$names;
     /** Forge keeps numeric IDs and their reservation bits independently of the name index. */
     protected final com.google.common.collect.BiMap<Integer, V> ids;
+    protected final com.google.common.collect.BiMap<OverrideOwner, V> owners;
     protected final java.util.BitSet availabilityMap;
     private final int min;
     private final int max;
@@ -29,7 +30,26 @@ public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements
         this.mcc$names = new TrackedRegistryBiMap1122<>(this);
         this.names = mcc$names;
         this.ids = new TrackedRegistryBiMap1122<>(this);
+        this.owners = new TrackedRegistryBiMap1122<>(this);
         this.availabilityMap = new java.util.BitSet();
+    }
+
+    /** Forge retains an owner for each registered value, including values replaced by overrides. */
+    protected static final class OverrideOwner {
+        final String owner;
+        final legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation key;
+        OverrideOwner(String owner, legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation key) {
+            this.owner = owner;
+            this.key = key;
+        }
+        @Override public boolean equals(Object other) {
+            return this == other || other instanceof OverrideOwner that && owner.equals(that.owner) && key.equals(that.key);
+        }
+        @Override public int hashCode() { return 31 * key.hashCode() + owner.hashCode(); }
+    }
+
+    protected final void mcc$recordOwner(legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation key, V value, String owner) {
+        owners.put(new OverrideOwner(owner == null ? key.getNamespace() : owner, key), value);
     }
 
     /** Forge's automatic ID selection starts at the configured minimum and includes the maximum. */

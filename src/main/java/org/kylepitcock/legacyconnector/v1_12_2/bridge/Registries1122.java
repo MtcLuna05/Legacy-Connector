@@ -246,6 +246,7 @@ public final class Registries1122 {
             names.put(name, value);
             ids.put(id, value);
             availabilityMap.set(id);
+            mcc$recordOwner(name, value, null);
             valuesSnapshot = null;
         }
 
@@ -360,6 +361,8 @@ public final class Registries1122 {
             if (previousId != null) ids.remove(previousId);
             ids.put(id, value);
             availabilityMap.set(id);
+            var activeOwner = legacyconnector.v1_12_2.net.minecraftforge.fml.common.Loader.instance().activeModContainer();
+            mcc$recordOwner(name, value, activeOwner == null ? null : activeOwner.getModId().toLowerCase());
             valuesSnapshot = null;
             onRegister.accept(value);
             mcc$added(value);
