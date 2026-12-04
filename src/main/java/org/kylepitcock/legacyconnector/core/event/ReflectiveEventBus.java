@@ -64,7 +64,7 @@ public final class ReflectiveEventBus {
         }
     }
 
-    private record Listener(Object owner, Class<?> eventType, int priority, boolean receiveCanceled, MethodHandle handle, String name, Class<?> generic, Object ownerToken) {}
+    private record Listener(Object owner, Class<?> eventType, int priority, boolean receiveCanceled, MethodHandle handle, String name, Class<?> generic, Object ownerToken, boolean annotated) {}
 
     /** The type argument of a handler's event parameter ({@code Register<Item>} gives Item), or null for raw and wildcard parameters. */
     private static Class<?> genericOf(Method m) {
@@ -164,7 +164,7 @@ public final class ReflectiveEventBus {
                     MethodHandle h = MethodHandles.lookup().unreflect(m);
                     if (!statics) h = h.bindTo(target);
                     added.add(new Listener(target, m.getParameterTypes()[0], adapter.priority(sub), adapter.receiveCanceled(sub), h,
-                            m.getDeclaringClass().getName() + "." + m.getName(), genericOf(m), adapter.currentOwnerToken()));
+                            m.getDeclaringClass().getName() + "." + m.getName(), genericOf(m), adapter.currentOwnerToken(), true));
                 } catch (IllegalAccessException | RuntimeException e) {
                     LOG.error("[{}] Could not access event handler {}", name, m, e);
                 }
@@ -179,7 +179,7 @@ public final class ReflectiveEventBus {
 
     /** Registers a callback supplied through Forge's per-event listener lists. */
     public synchronized void registerDirect(Object owner, Class<?> eventType, int priority, MethodHandle callback) {
-        Listener listener = new Listener(owner, eventType, priority, true, callback, owner.getClass().getName(), null, adapter.currentOwnerToken());
+        Listener listener = new Listener(owner, eventType, priority, true, callback, owner.getClass().getName(), null, null, false);
         listeners.add(listener);
         byOwner.computeIfAbsent(owner, key -> new ArrayList<>()).add(listener);
         dispatchCache.clear();
@@ -265,15 +265,11 @@ public final class ReflectiveEventBus {
         for (int i = 0, count = targets.size(); i < count; i++) {
             Listener l = targets.get(i);
             boolean canceledBefore = adapter.isCanceled(event);
-            if (!l.receiveCanceled && canceledBefore) continue;
-            if (l.generic != null && event instanceof GenericEventType g && g.mcc$genericType() != l.generic) continue;
-            Object previousOwner = l.ownerToken == null ? null : adapter.enter(l.ownerToken);
             try {
-                adapter.beforeInvoke(event, l.eventType, l.ownerToken);
                 if (TRACE_HANDLERS != null && l.name.contains(TRACE_HANDLERS) && traceCount++ < 60) {
                     LOG.info("[{}] Legacy handler {} runs for {}", name, l.name, event.getClass().getName());
                 }
-                l.handle.invoke(event);
+                if (!invoke(l, event)) continue;
                 if (!STREAKS.isEmpty()) {
                     var streak = STREAKS.get(l.name);
                     if (streak != null) streak.set(0);
@@ -296,23 +292,35 @@ public final class ReflectiveEventBus {
                 int streak = STREAKS.computeIfAbsent(l.name, k -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
                 if (streak >= DISABLE_AFTER) disable(l, t, n);
                 if (t instanceof Error err && !(t instanceof LinkageError)) throw err;
-            } finally {
-                if (l.ownerToken != null) adapter.exit(previousOwner);
             }
         }
         return adapter.isCanceled(event);
     }
 
+    /** Forge wraps annotated context handlers around their cancellation/generic filters; direct listeners remain raw. */
+    private boolean invoke(Listener l, Object event) throws Throwable {
+        Object previous = l.annotated && l.ownerToken != null ? adapter.enter(l.ownerToken) : null;
+        try {
+            if (l.annotated) adapter.beforeInvoke(event, l.eventType, l.ownerToken);
+            if (!l.receiveCanceled && adapter.isCanceled(event)) return false;
+            if (l.generic != null && event instanceof GenericEventType g && g.mcc$genericType() != l.generic) return false;
+            l.handle.invoke(event);
+            return true;
+        } finally {
+            if (l.annotated && l.ownerToken != null) adapter.exit(previous);
+        }
+    }
+
     /** One listener as legacy code sees it (Forge's listener lists): its handler's name, priority and an invoker. */
-    public record ListenerView(String name, int priority, Object owner, java.util.function.Consumer<Object> invoker) {}
+    public record ListenerView(String name, int priority, Object owner, boolean direct, java.util.function.Consumer<Object> invoker) {}
 
     /** The listeners an event of {@code eventType} reaches, in dispatch order. */
     public List<ListenerView> listenersFor(Class<?> eventType) {
         List<ListenerView> out = new ArrayList<>();
         for (Listener l : dispatchCache.computeIfAbsent(eventType, this::collect)) {
-            out.add(new ListenerView(l.name, l.priority, l.owner, event -> {
+            out.add(new ListenerView(l.name, l.priority, l.owner, !l.annotated, event -> {
                 try {
-                    l.handle.invoke(event);
+                    invoke(l, event);
                 } catch (RuntimeException | Error e) {
                     throw e;
                 } catch (Throwable t) {

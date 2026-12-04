@@ -33,7 +33,8 @@ public class EventBus {
 
         @Override
         public Object currentOwnerToken() {
-            return org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.active();
+            ModContainer active = org.kylepitcock.legacyconnector.v1_12_2.LegacyModContainer1122.active();
+            return active != null ? active : legacyconnector.v1_12_2.net.minecraftforge.fml.common.Loader.instance().getMinecraftModContainer();
         }
 
         @Override

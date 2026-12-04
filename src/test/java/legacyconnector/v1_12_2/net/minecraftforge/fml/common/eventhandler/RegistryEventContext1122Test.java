@@ -59,9 +59,10 @@ class RegistryEventContext1122Test {
         assertSame(caller,LegacyModContainer1122.active());
     }
 
+    @Cancelable
     static final class ContextEvent extends Event implements IContextSetter {
-        int calls;
-        @Override public void setModContainer(ModContainer owner) { calls++; }
+        int calls; ModContainer owner;
+        @Override public void setModContainer(ModContainer owner) { calls++; this.owner=owner; }
     }
     static final class GenericListener { @SubscribeEvent public void on(Event event) {} }
     static final class ContextListener { @SubscribeEvent public void on(ContextEvent event) {} }
@@ -71,4 +72,71 @@ class RegistryEventContext1122Test {
         var event=new ContextEvent(); bus.post(event);
         assertEquals(1,event.calls);
     }
+    @Test void ownerlessRegistrationFallsBackToMinecraftContainer() {
+        var bus=new EventBus(); var event=new ContextEvent();
+        LegacyModContainer1122.setActive(null); bus.register(new ContextListener()); bus.post(event);
+        assertNotNull(event.owner);
+        assertEquals("minecraft", event.owner.getModId());
+        assertNull(LegacyModContainer1122.active());
+    }
+
+    @Test void contextHookRunsBeforeCanceledFilter() {
+        var bus=new EventBus(); LegacyModContainer1122.setActive(mod("owner")); bus.register(new ContextListener());
+        var event=new ContextEvent(); event.setCanceled(true); bus.post(event);
+        assertEquals(1,event.calls);
+    }
+
+    static final class GenericContext<T> extends GenericEvent<T> implements IContextSetter {
+        int calls;
+        GenericContext(Class<T> type) { super(type); }
+        @Override public void setModContainer(ModContainer owner) { calls++; }
+    }
+    static final class GenericContextListener {
+        int calls;
+        @SubscribeEvent public void on(GenericContext<Item> event) { calls++; }
+    }
+    @Test void contextHookRunsBeforeGenericTypeFilter() {
+        var bus=new EventBus(); var listener=new GenericContextListener();
+        LegacyModContainer1122.setActive(mod("owner")); bus.register(listener);
+        var event=new GenericContext<>(String.class); bus.post(event);
+        assertEquals(1,event.calls); assertEquals(0,listener.calls);
+    }
+
+    private static int busId(EventBus bus) throws Exception {
+        var field=EventBus.class.getDeclaredField("busID"); field.setAccessible(true); return field.getInt(bus);
+    }
+    static final class ObservingListener {
+        final List<ModContainer> observed;
+        ObservingListener(List<ModContainer> observed) { this.observed=observed; }
+        @SubscribeEvent public void on(ContextEvent event) { observed.add(LegacyModContainer1122.active()); }
+    }
+    @Test void listenerListExposesTheAnnotatedOwnerAndContextWrapper() throws Exception {
+        var bus=new EventBus(); var owner=mod("owner"); var caller=mod("caller"); var seen=new ArrayList<ModContainer>();
+        LegacyModContainer1122.setActive(owner); bus.register(new ObservingListener(seen));
+        var event=new ContextEvent(); var listeners=event.getListenerList().getListeners(busId(bus));
+        LegacyModContainer1122.setActive(caller); assertEquals(1,listeners.length); listeners[0].invoke(event);
+        assertEquals(List.of(owner),seen); assertSame(owner,event.owner); assertSame(caller,LegacyModContainer1122.active());
+    }
+    @Test void directlyRegisteredListenerRemainsRawDuringPostAndListInvocation() throws Exception {
+        var bus=new EventBus(); var caller=mod("caller"); var seen=new ArrayList<ModContainer>(); var event=new ContextEvent(); int id=busId(bus);
+        LegacyModContainer1122.setActive(mod("registration"));
+        event.getListenerList().register(id, EventPriority.NORMAL, e -> seen.add(LegacyModContainer1122.active()));
+        LegacyModContainer1122.setActive(caller); bus.post(event);
+        for (IEventListener listener:event.getListenerList().getListeners(id)) listener.invoke(event);
+        assertEquals(List.of(caller,caller),seen); assertEquals(0,event.calls); assertSame(caller,LegacyModContainer1122.active());
+    }
+
+    static final class AnnotatedAndDirect implements IEventListener {
+        final List<String> calls = new ArrayList<>();
+        @SubscribeEvent public void on(ContextEvent event) { calls.add("annotated"); }
+        @Override public void invoke(Event event) { calls.add("direct"); }
+    }
+    @Test void annotatedListenerImplementingIEventListenerStillUsesAnnotatedWrapper() throws Exception {
+        var bus=new EventBus(); var owner=mod("owner"); var listener=new AnnotatedAndDirect();
+        LegacyModContainer1122.setActive(owner); bus.register(listener);
+        var event=new ContextEvent(); var listeners=event.getListenerList().getListeners(busId(bus));
+        assertEquals(1,listeners.length); listeners[0].invoke(event);
+        assertEquals(List.of("annotated"),listener.calls); assertSame(owner,event.owner);
+    }
+
 }
