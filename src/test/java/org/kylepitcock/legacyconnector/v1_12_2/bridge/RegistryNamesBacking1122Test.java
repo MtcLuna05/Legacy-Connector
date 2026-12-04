@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 class RegistryNamesBacking1122Test {
     private static class Entry extends IForgeRegistryEntry.Impl<Entry> {}
 
-    @Test void internalAddUsesRequestedIdOrFirstUnreservedAndRejectsOverrides() {
+    @Test void internalAddUsesRequestedIdAndTracksOwnedOverrides() {
         var registry = new Registries1122.Reg<>(Entry.class, e -> {});
         var one = new Entry().setRegistryName(new ResourceLocation("test:add_one"));
         var two = new Entry().setRegistryName(new ResourceLocation("test:add_two"));
@@ -18,8 +18,12 @@ class RegistryNamesBacking1122Test {
         assertEquals(7, registry.add(-1, one, null));
         var replacement = new Entry().setRegistryName(one.getRegistryName());
         assertThrows(IllegalStateException.class, () -> registry.add(-1, replacement, null));
-        assertThrows(UnsupportedOperationException.class, () -> registry.add(-1, replacement, "example"));
-        assertSame(one, registry.getValue(7));
+        var oldValues = new java.util.ArrayList<Entry>();
+        registry.mcc$addCallback((r, stage, id, value, old) -> oldValues.add(old));
+        assertEquals(7, registry.add(-1, replacement, "example"));
+        assertSame(replacement, registry.getValue(7));
+        assertSame(replacement, one.delegate.get());
+        assertEquals(java.util.List.of(one), oldValues);
     }
 
     @Test void copiedIndexesPreserveReservationsAndAreIndependent() {

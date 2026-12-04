@@ -12,6 +12,7 @@ public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements
     /** Forge keeps numeric IDs and their reservation bits independently of the name index. */
     protected final com.google.common.collect.BiMap<Integer, V> ids;
     protected final com.google.common.collect.BiMap<OverrideOwner, V> owners;
+    protected final com.google.common.collect.ListMultimap<ResourceLocation, V> overrides = com.google.common.collect.ArrayListMultimap.create();
     protected final java.util.BitSet availabilityMap;
     private final int min;
     private final int max;
@@ -59,12 +60,13 @@ public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements
     /** Copies the independent Forge indexes into a fresh, unpublished registry. */
     protected final synchronized void mcc$copyIndexesTo(ForgeRegistry<V> target) {
         if (target == this || !target.names.isEmpty() || !target.ids.isEmpty()
-                || !target.owners.isEmpty() || !target.availabilityMap.isEmpty()) {
+                || !target.owners.isEmpty() || !target.overrides.isEmpty() || !target.availabilityMap.isEmpty()) {
             throw new IllegalArgumentException("registry copy target must be empty and distinct");
         }
         target.names.putAll(names);
         target.ids.putAll(ids);
         target.owners.putAll(owners);
+        target.overrides.putAll(overrides);
         target.availabilityMap.or(availabilityMap);
     }
 
@@ -90,8 +92,12 @@ public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements
 
     /** Tells the add callbacks about a registered entry. */
     protected void mcc$added(V value) {
+        mcc$added(value, null);
+    }
+
+    protected void mcc$added(V value, V oldValue) {
         if (mcc$addCallbacks.isEmpty()) return;
-        for (IForgeRegistry.AddCallback<V> c : mcc$addCallbacks) c.onAdd(this, RegistryManager.ACTIVE, getID(value), value, null);
+        for (IForgeRegistry.AddCallback<V> c : mcc$addCallbacks) c.onAdd(this, RegistryManager.ACTIVE, getID(value), value, oldValue);
     }
 
     public abstract int getID(V value);

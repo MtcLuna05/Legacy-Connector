@@ -337,16 +337,24 @@ public final class Registries1122 {
             if (existing == value) return getID(value);
             if (existing != null) {
                 if (owner == null) throw new IllegalStateException("cannot determine owner for registry override: " + name);
-                throw new UnsupportedOperationException("registry override history is not implemented: " + name);
+                id = getID(existing);
             }
             if (ids.containsValue(value)) throw new IllegalArgumentException("registry value already has an ID");
             names.put(name, value);
             ids.put(id, value);
             availabilityMap.set(id);
             mcc$recordOwner(name, value, owner);
+            if (existing != null && type != null && IForgeRegistryEntry.Impl.class.isAssignableFrom(type)) {
+                var previous = overrides.get(name);
+                if (!previous.contains(existing)) previous.add(existing);
+                previous.remove(value);
+                @SuppressWarnings("unchecked")
+                var delegated = (IForgeRegistryEntry.Impl<V>) existing;
+                delegated.mcc$redirectDelegate(value);
+            }
             valuesSnapshot = null;
             onRegister.accept(value);
-            mcc$added(value);
+            mcc$added(value, existing);
             if (value instanceof legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.EntityEntry entry) entry.mcc$registered();
             return id;
         }

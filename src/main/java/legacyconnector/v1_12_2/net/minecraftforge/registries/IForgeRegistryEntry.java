@@ -12,6 +12,7 @@ public interface IForgeRegistryEntry<V> {
 
     class Impl<V extends IForgeRegistryEntry<V>> implements IForgeRegistryEntry<V> {
         private ResourceLocation registryName;
+        private V mcc$delegateTarget;
         /** Forge's handle to the entry that stays valid when the registry is rebuilt. */
         public IRegistryDelegate<V> delegate = newDelegate();
 
@@ -25,7 +26,7 @@ public interface IForgeRegistryEntry<V> {
             @SuppressWarnings("unchecked")
             @Override
             public V get() {
-                return (V) Impl.this;
+                return mcc$delegateTarget == null ? (V) Impl.this : mcc$delegateTarget;
             }
 
             @Override
@@ -38,6 +39,11 @@ public interface IForgeRegistryEntry<V> {
                 return getRegistryType();
             }
             };
+        }
+
+        /** Forge redirects existing delegates when a registry entry is overridden. */
+        public final void mcc$redirectDelegate(V target) {
+            mcc$delegateTarget = java.util.Objects.requireNonNull(target);
         }
 
         @SuppressWarnings("unchecked")
