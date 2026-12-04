@@ -6,11 +6,19 @@ import legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation;
 public abstract class ForgeRegistry<V extends IForgeRegistryEntry<V>> implements IForgeRegistryInternal<V>, IForgeRegistryModifiable<V> {
     /** The builder's dummy factory, used by Forge registry placeholder lifecycle code. */
     private final IForgeRegistry.DummyFactory<V> dummyFactory;
+    /** Forge's name index; its inverse and all collection views share mutation tracking. */
+    protected final com.google.common.collect.BiMap<ResourceLocation, V> names;
+    private final TrackedRegistryBiMap1122<ResourceLocation, V> mcc$names;
+
+    /** Lets subclass snapshots detect writes made directly through the registry index. */
+    protected final long mcc$namesRevision() { return mcc$names.revision(); }
 
     protected ForgeRegistry() { this(null); }
 
     protected ForgeRegistry(IForgeRegistry.DummyFactory<V> factory) {
         this.dummyFactory = factory;
+        this.mcc$names = new TrackedRegistryBiMap1122<>(this);
+        this.names = mcc$names;
     }
 
     /** The builder's add callbacks (called after each registration). */
