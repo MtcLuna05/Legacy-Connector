@@ -36,6 +36,18 @@ class TrackedRegistryBiMap1122Test {
         assertTrue(map.isEmpty());
     }
 
+    @Test void writesThroughInverseShareTheOwnersMonitor() {
+        Object owner = new Object();
+        class Key {
+            @Override public int hashCode() { assertTrue(Thread.holdsLock(owner)); return 7; }
+        }
+        var map = new TrackedRegistryBiMap1122<Key, String>(owner);
+        var key = new Key();
+        map.put(key, "first");
+        map.inverse().forcePut("second", key);
+        assertEquals("second", map.get(key));
+    }
+
     @Test void matchesHashBiMapUnderMixedViewAndCollisionMutations() {
         var oracle = HashBiMap.<Integer, Integer>create();
         var actual = new TrackedRegistryBiMap1122<Integer, Integer>();
