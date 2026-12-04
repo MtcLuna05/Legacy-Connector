@@ -607,6 +607,14 @@ public final class LegacyJarTransformer {
         if (version == LegacyVersion.V1_12_2) {
             for (ClassNode node : nodes.values()) org.kylepitcock.legacyconnector.loader.transform.compat.CraftTweakerSidecar1122.apply(node);
         }
+        if (org.kylepitcock.legacyconnector.loader.transform.compat.ThaumcraftFixProviderGate1122.eligible(jar)) {
+            for (ClassNode node : nodes.values()) {
+                if (org.kylepitcock.legacyconnector.loader.transform.compat.ThaumcraftFixProviderGate1122.apply(node)) {
+                    hierarchy.addLocal(ClassInfo.of(node));
+                    result.notes.add("ThaumcraftFix checks native mixin preparation and original core transformer evidence");
+                }
+            }
+        }
         for (ClassNode node : nodes.values()) CustomMainMenuVersionFix.apply(node);
         if (version == LegacyVersion.V1_12_2) for (ClassNode node : nodes.values()) LegacyMixinConfigs.relaxInjectors(node);
         for (ClassNode node : nodes.values()) {
