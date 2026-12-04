@@ -30,6 +30,48 @@ public class GameData {
         return value;
     }
 
+    private static final java.util.Map<IForgeRegistry<?>, legacyconnector.v1_12_2.net.minecraft.util.registry.RegistryNamespaced<?, ?>> WRAPPERS =
+            new java.util.IdentityHashMap<>();
+
+    /** Forge's vanilla-style view over the live registry for this entry type. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public static <V extends IForgeRegistryEntry<V>> legacyconnector.v1_12_2.net.minecraft.util.registry.RegistryNamespaced<legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation, V> getWrapper(Class<V> type) {
+        // Class literals do not initialize the enclosing VillagerRegistry; do this outside registry and wrapper locks.
+        if (type == legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.VillagerRegistry.VillagerProfession.class)
+            legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.VillagerRegistry.mcc$registerVanilla();
+        var registry = legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.GameRegistry.findRegistry(type);
+        java.util.Objects.requireNonNull(registry, "Attempted to get vanilla wrapper for unknown registry: " + type);
+        synchronized (WRAPPERS) {
+            return (legacyconnector.v1_12_2.net.minecraft.util.registry.RegistryNamespaced) WRAPPERS.computeIfAbsent(registry, ignored ->
+                    new RegistryView<>((org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.Reg) registry));
+        }
+    }
+
+    private static final class RegistryView<V extends IForgeRegistryEntry<V>>
+            extends legacyconnector.v1_12_2.net.minecraft.util.registry.RegistryNamespaced<legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation, V> implements ILockableRegistry {
+        private volatile boolean locked;
+        @Override public void lock() { locked = true; }
+        private final org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.Reg<V> registry;
+        private RegistryView(org.kylepitcock.legacyconnector.v1_12_2.bridge.Registries1122.Reg<V> registry) { this.registry = registry; }
+        @Override public V getObject(legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation name) { return registry.getValue(name); }
+        @Override public legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation getNameForObject(V value) { return registry.getKey(value); }
+        @Override public java.util.Set<legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation> getKeys() { return registry.getKeys(); }
+        @Override public boolean containsKey(legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation name) { return registry.containsKey(name); }
+        @Override public int getIDForObject(V value) { return registry.getID(value); }
+        @Override public V getObjectById(int id) { return registry.getValue(id); }
+        @Override public java.util.Iterator<V> iterator() { return registry.iterator(); }
+        @Override public void putObject(legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation name, V value) { register(-1, name, value); }
+        @Override public void register(int id, legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation name, V value) {
+            if (locked) throw new IllegalStateException("Can not register to a locked registry. Modder should use Forge Register methods.");
+            java.util.Objects.requireNonNull(value, "value");
+            if (value.getRegistryName() == null) value.setRegistryName(name);
+            registry.register(value);
+            // Reg numbers entries in registration order; explicit sparse Forge IDs are not yet represented.
+            if (id >= 0 && registry.getID(value) != id) org.slf4j.LoggerFactory.getLogger("LegacyConnector/Registry")
+                    .warn("Registry entry {} requested numeric ID {}, assigned {}", name, id, registry.getID(value));
+        }
+    }
+
     /** Forge and Block expose the same global state registry. */
     public static legacyconnector.v1_12_2.net.minecraft.util.ObjectIntIdentityMap<legacyconnector.v1_12_2.net.minecraft.block.state.IBlockState> getBlockStateIDMap() {
         return Block.BLOCK_STATE_IDS;

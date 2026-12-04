@@ -20,9 +20,7 @@ public final class SynthItems1122 {
         } catch (RuntimeException | LinkageError e) {
             own = -1;
         }
-        if (own >= 0) return own;
-        var modern = Stacks1122.toModern(stack);
-        return modern.isEmpty() ? 0 : modern.getBurnTime(net.minecraft.world.item.crafting.RecipeType.SMELTING);
+        return FuelLookup1122.burnTimeAfterOwn(stack, own);
     }
 
     public static void register() {

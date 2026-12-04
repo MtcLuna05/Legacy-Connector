@@ -228,10 +228,7 @@ public class TileEntityFurnace extends TileEntityLockable implements ITickable, 
 
     /** The ticks a stack burns as furnace fuel (0 when it is no fuel), as the game rates it: vanilla fuels, mods' burn times. */
     public static int getItemBurnTime(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) return 0;
-        var modern = Stacks1122.toModern(stack);
-        if (modern.isEmpty()) return 0;
-        return modern.getBurnTime(net.minecraft.world.item.crafting.RecipeType.SMELTING);
+        return org.kylepitcock.legacyconnector.v1_12_2.bridge.FuelLookup1122.burnTime(stack);
     }
 
     public static boolean isItemFuel(ItemStack stack) {
