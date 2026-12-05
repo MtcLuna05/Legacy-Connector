@@ -86,30 +86,70 @@ public abstract class GuiContainer extends GuiScreen implements org.kylepitcock.
 
     private Host mcc$host;
 
-    /** Keep legacy reflective container input state backed by the actual screen handling clicks. */
+    private org.kylepitcock.legacyconnector.mixin.ContainerMouseStateAccess mcc$mouseState() {
+        var screen = mcc$host == null ? null : mcc$host.mcc$containerScreen();
+        return screen == null ? null : (org.kylepitcock.legacyconnector.mixin.ContainerMouseStateAccess) screen;
+    }
+
+    public static boolean mcc$get$ignoreMouseUp(GuiContainer gui) {
+        var state = gui.mcc$mouseState();
+        return state == null ? gui.ignoreMouseUp : state.legacyconnector$skipNextRelease();
+    }
+
+    public static void mcc$set$ignoreMouseUp(GuiContainer gui, boolean value) {
+        gui.ignoreMouseUp = value;
+        var state = gui.mcc$mouseState();
+        if (state != null) state.legacyconnector$skipNextRelease(value);
+    }
+
+    public static boolean mcc$get$dragSplitting(GuiContainer gui) {
+        var state = gui.mcc$mouseState();
+        return state == null ? gui.dragSplitting : state.legacyconnector$quickCrafting();
+    }
+
+    public static void mcc$set$dragSplitting(GuiContainer gui, boolean value) {
+        gui.dragSplitting = value;
+        var state = gui.mcc$mouseState();
+        if (state != null) state.legacyconnector$quickCrafting(value);
+    }
+
+    public static int mcc$get$dragSplittingButton(GuiContainer gui) {
+        var state = gui.mcc$mouseState();
+        return state == null ? gui.dragSplittingButton : state.legacyconnector$quickCraftingButton();
+    }
+
+    public static void mcc$set$dragSplittingButton(GuiContainer gui, int value) {
+        gui.dragSplittingButton = value;
+        var state = gui.mcc$mouseState();
+        if (state != null) state.legacyconnector$quickCraftingButton(value);
+    }
+
+    /** Reflection accesses the same native state as translated direct field accesses. */
     @Override
     public void mcc$beforeFieldRead(java.lang.reflect.Field field) {
-        if (field.getDeclaringClass() != GuiContainer.class || mcc$host == null) return;
-        var screen = mcc$host.mcc$containerScreen();
-        if (screen == null) return;
-        var owner = net.minecraft.client.gui.screens.inventory.AbstractContainerScreen.class;
-        switch (field.getName()) {
-            case "ignoreMouseUp" -> ignoreMouseUp = org.kylepitcock.legacyconnector.v1_12_2.client.Fields1122.getBoolean(owner, screen, "skipNextRelease");
-            case "dragSplitting" -> dragSplitting = org.kylepitcock.legacyconnector.v1_12_2.client.Fields1122.getBoolean(owner, screen, "isQuickCrafting");
-            case "dragSplittingButton" -> dragSplittingButton = org.kylepitcock.legacyconnector.v1_12_2.client.Fields1122.getInt(owner, screen, "quickCraftingButton");
+        if (field.getDeclaringClass() != GuiContainer.class) return;
+        try {
+            switch (field.getName()) {
+                case "ignoreMouseUp" -> field.setBoolean(this, mcc$get$ignoreMouseUp(this));
+                case "dragSplitting" -> field.setBoolean(this, mcc$get$dragSplitting(this));
+                case "dragSplittingButton" -> field.setInt(this, mcc$get$dragSplittingButton(this));
+            }
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Cannot synchronize legacy container field " + field, e);
         }
     }
 
     @Override
     public void mcc$afterFieldWrite(java.lang.reflect.Field field) {
-        if (field.getDeclaringClass() != GuiContainer.class || mcc$host == null) return;
-        var screen = mcc$host.mcc$containerScreen();
-        if (screen == null) return;
-        var owner = net.minecraft.client.gui.screens.inventory.AbstractContainerScreen.class;
-        switch (field.getName()) {
-            case "ignoreMouseUp" -> org.kylepitcock.legacyconnector.v1_12_2.client.Fields1122.set(owner, screen, "skipNextRelease", ignoreMouseUp);
-            case "dragSplitting" -> org.kylepitcock.legacyconnector.v1_12_2.client.Fields1122.set(owner, screen, "isQuickCrafting", dragSplitting);
-            case "dragSplittingButton" -> org.kylepitcock.legacyconnector.v1_12_2.client.Fields1122.set(owner, screen, "quickCraftingButton", dragSplittingButton);
+        if (field.getDeclaringClass() != GuiContainer.class) return;
+        try {
+            switch (field.getName()) {
+                case "ignoreMouseUp" -> mcc$set$ignoreMouseUp(this, field.getBoolean(this));
+                case "dragSplitting" -> mcc$set$dragSplitting(this, field.getBoolean(this));
+                case "dragSplittingButton" -> mcc$set$dragSplittingButton(this, field.getInt(this));
+            }
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Cannot synchronize legacy container field " + field, e);
         }
     }
 
@@ -282,7 +322,7 @@ public abstract class GuiContainer extends GuiScreen implements org.kylepitcock.
     }
 
     public void mcc$setDragSplitting(boolean active, Iterable<Slot> slots) {
-        dragSplitting = active;
+        mcc$set$dragSplitting(this, active);
         dragSplittingSlots.clear();
         if (active) for (Slot s : slots) dragSplittingSlots.add(s);
     }

@@ -126,6 +126,7 @@
   ],
   "client": [
     "ItemColorsAccess",
+    "ContainerMouseStateAccess",
     "InventoryScreenLegacyLayoutMixin",
     "BetaEntityShadowMixin",
     "Am2CameraPositionMixin",
