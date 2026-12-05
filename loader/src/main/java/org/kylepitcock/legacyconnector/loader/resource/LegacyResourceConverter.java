@@ -273,6 +273,52 @@ public final class LegacyResourceConverter {
         }
     }
 
+    /**
+     * The 1.12 atlas always split animated images into square frames as wide as the image, ignoring the metadata's width/height.
+     * Modern SpriteContents interprets those fields as pixel dimensions. Remove them for legacy sprite strips so the same frame
+     * indices and timing still address the frames the old atlas used; leave malformed, missing and shorter-than-wide images alone.
+     */
+    static void normalize1122AnimationFrames(Map<String, byte[]> output) {
+        for (var entry : new java.util.ArrayList<>(output.entrySet())) {
+            String path = entry.getKey();
+            if (!path.contains("/textures/") || !path.endsWith(".png.mcmeta")) continue;
+            byte[] png = output.get(path.substring(0, path.length() - ".mcmeta".length()));
+            if (png == null || png.length < 24 || (png[0] & 0xFF) != 0x89 || png[1] != 'P' || png[2] != 'N' || png[3] != 'G') continue;
+            int width = java.nio.ByteBuffer.wrap(png, 16, 4).getInt();
+            int height = java.nio.ByteBuffer.wrap(png, 20, 4).getInt();
+            if (width <= 0 || height < width) continue;
+            try {
+                String raw = new String(entry.getValue(), StandardCharsets.UTF_8);
+                if (!hasStrictJsonLexemes(raw)) continue;
+                try (var reader = new com.google.gson.stream.JsonReader(new java.io.StringReader(raw))) {
+                    reader.setLenient(false);
+                    if (hasDuplicateJsonNames(reader, 0) || reader.peek() != com.google.gson.stream.JsonToken.END_DOCUMENT) continue;
+                }
+                JsonElement parsed = JsonParser.parseString(raw);
+                if (!parsed.isJsonObject()) continue;
+                JsonObject root = parsed.getAsJsonObject();
+                if (!root.has("animation") || !root.get("animation").isJsonObject()) continue;
+                JsonObject animation = root.getAsJsonObject("animation");
+                if (!animation.has("width") && !animation.has("height")) continue;
+                boolean validDimensions = true;
+                for (String dimension : new String[] {"width", "height"}) {
+                    if (!animation.has(dimension)) continue;
+                    JsonElement value = animation.get(dimension);
+                    if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) { validDimensions = false; break; }
+                    int n = value.getAsInt();
+                    if (n != -1 && n <= 0) { validDimensions = false; break; }
+                }
+                if (!validDimensions) continue;
+                // A valid 1.12 atlas used width-by-width frames regardless of either field.
+                animation.remove("width");
+                animation.remove("height");
+                output.put(path, GSON.toJson(root).getBytes(StandardCharsets.UTF_8));
+            } catch (java.io.IOException | RuntimeException ignored) {
+                // Preserve malformed data for the host's normal diagnostics.
+            }
+        }
+    }
+
     static boolean isImagePath(String path) {
         String p = path.toLowerCase(Locale.ROOT);
         return p.endsWith(".png") || p.endsWith(".jpg") || p.endsWith(".jpeg") || p.endsWith(".gif") || p.endsWith(".bmp");
@@ -378,6 +424,7 @@ public final class LegacyResourceConverter {
             output.put(path, GSON.toJson(root).getBytes(StandardCharsets.UTF_8));
         }
         breakOverrideCycles(output);
+        if (version == LegacyVersion.V1_12_2) normalize1122AnimationFrames(output);
         cropAnimationStrips(output);
         ctm.apply(output);
         if (sawTextures) {
