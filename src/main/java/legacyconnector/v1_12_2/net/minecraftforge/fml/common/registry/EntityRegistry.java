@@ -104,7 +104,7 @@ public class EntityRegistry {
     }
 
     public static ResourceLocation getEntityString(Entity entity) {
-        EntityEntry e = getEntry(entity.getClass());
+        EntityEntry e = mcc$getEntryForInstance(entity);
         return e == null ? null : e.getRegistryName();
     }
 
