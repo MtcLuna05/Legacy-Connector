@@ -38,15 +38,14 @@ public class OreDictionary {
 
     /** A mod may replace these lists reflectively; only lists we create can signal changes. */
     private static final class LiveOres extends NonNullList<ItemStack> {
-        private int structuralVersion;
         @Override public ItemStack set(int i, ItemStack value) {
             synchronized (OreDictionary.class) { ItemStack old = super.set(i, value); candidates = null; return old; }
         }
         @Override public void add(int i, ItemStack value) {
-            synchronized (OreDictionary.class) { super.add(i, value); structuralVersion++; candidates = null; }
+            synchronized (OreDictionary.class) { super.add(i, value); candidates = null; }
         }
         @Override public ItemStack remove(int i) {
-            synchronized (OreDictionary.class) { ItemStack old = super.remove(i); structuralVersion++; candidates = null; return old; }
+            synchronized (OreDictionary.class) { ItemStack old = super.remove(i); candidates = null; return old; }
         }
         @Override public void clear() {
             synchronized (OreDictionary.class) { super.clear(); candidates = null; }
@@ -58,29 +57,30 @@ public class OreDictionary {
         @Override public java.util.ListIterator<ItemStack> listIterator(int start) {
             if (start < 0 || start > size()) throw new IndexOutOfBoundsException(start);
             return new java.util.ListIterator<>() {
-                private int cursor = start, last = -1, expected = structuralVersion;
-                private void check() { if (expected != structuralVersion) throw new java.util.ConcurrentModificationException(); }
+                // The original NonNullList iterators can observe live list edits;
+                // do not introduce fail-fast checks that legacy callers did not have.
+                private int cursor = start, last = -1;
                 @Override public boolean hasNext() { return cursor < LiveOres.this.size(); }
                 @Override public ItemStack next() {
-                    check(); if (!hasNext()) throw new java.util.NoSuchElementException();
+                    if (!hasNext()) throw new java.util.NoSuchElementException();
                     last = cursor; return LiveOres.this.get(cursor++);
                 }
                 @Override public boolean hasPrevious() { return cursor > 0; }
                 @Override public ItemStack previous() {
-                    check(); if (!hasPrevious()) throw new java.util.NoSuchElementException();
+                    if (!hasPrevious()) throw new java.util.NoSuchElementException();
                     last = --cursor; return LiveOres.this.get(cursor);
                 }
                 @Override public int nextIndex() { return cursor; }
                 @Override public int previousIndex() { return cursor - 1; }
                 @Override public void remove() {
-                    check(); if (last < 0) throw new IllegalStateException();
-                    LiveOres.this.remove(last); if (last < cursor) cursor--; last = -1; expected = structuralVersion;
+                    if (last < 0) throw new IllegalStateException();
+                    LiveOres.this.remove(last); if (last < cursor) cursor--; last = -1;
                 }
                 @Override public void set(ItemStack item) {
-                    check(); if (last < 0) throw new IllegalStateException(); LiveOres.this.set(last, item);
+                    if (last < 0) throw new IllegalStateException(); LiveOres.this.set(last, item);
                 }
                 @Override public void add(ItemStack item) {
-                    check(); LiveOres.this.add(cursor, item); cursor++; last = -1; expected = structuralVersion;
+                    LiveOres.this.add(cursor, item); cursor++; last = -1;
                 }
             };
         }
