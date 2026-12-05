@@ -37,7 +37,9 @@ public enum CapabilityManager {
 
     /** Called by the platform for each annotated member found in a mod. */
     public synchronized void mcc$addInjection(String capabilityType, java.lang.reflect.Member member) {
-        injections.computeIfAbsent(capabilityType, k -> new ArrayList<>()).add(member);
+        List<java.lang.reflect.Member> list = injections.computeIfAbsent(capabilityType, k -> new ArrayList<>());
+        if (list.contains(member)) return;
+        list.add(member);
         Capability<?> cap = providers.get(capabilityType.intern());
         if (cap != null) inject(cap, member);
     }
@@ -55,14 +57,24 @@ public enum CapabilityManager {
         try {
             if (member instanceof Field f) {
                 f.setAccessible(true);
-                if (java.lang.reflect.Modifier.isFinal(f.getModifiers())) setFinalStatic(f, cap);
-                else f.set(null, cap);
+                boolean isStatic = java.lang.reflect.Modifier.isStatic(f.getModifiers());
+                if (isStatic && java.lang.reflect.Modifier.isFinal(f.getModifiers())) setFinalStatic(f, cap);
+                else f.set(isStatic ? null : singleton(f.getDeclaringClass()), cap);
             } else if (member instanceof Method m) {
                 m.setAccessible(true);
-                m.invoke(null, cap);
+                m.invoke(java.lang.reflect.Modifier.isStatic(m.getModifiers()) ? null : singleton(m.getDeclaringClass()), cap);
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             org.slf4j.LoggerFactory.getLogger("LegacyConnector/Capabilities").warn("Cannot inject the capability {} into {}: {}", cap.getName(), member, e.toString());
         }
+    }
+
+    /** Scala object members are instance fields or setters on the public MODULE$ singleton. */
+    private static Object singleton(Class<?> owner) throws ReflectiveOperationException {
+        Field module = owner.getField("MODULE$");
+        if (!java.lang.reflect.Modifier.isStatic(module.getModifiers()) || !owner.isAssignableFrom(module.getType()))
+            throw new NoSuchFieldException(owner.getName() + ".MODULE$ is not a singleton");
+        module.setAccessible(true);
+        return module.get(null);
     }
 }
