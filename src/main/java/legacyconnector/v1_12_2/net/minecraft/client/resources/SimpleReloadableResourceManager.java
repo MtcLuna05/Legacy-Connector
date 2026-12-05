@@ -40,6 +40,13 @@ public class SimpleReloadableResourceManager implements IReloadableResourceManag
         return false;
     }
 
+    /** FML's original mod pack participates in its domain's normal pack ordering. */
+    public void mcc$addModPack(String domain, IResourcePack pack) {
+        if (domain == null || pack == null) return;
+        FallbackResourceManager manager = domainResourceManagers.computeIfAbsent(domain, d -> new FallbackResourceManager(rmMetadataSerializer));
+        if (!manager.mcc$packs().contains(pack)) manager.addResourcePack(pack);
+    }
+
     /** Adds a pack for its domains (what 1.12 did on a resource reload; mods call it to add a pack of their own). */
     public void reloadResourcePack(IResourcePack pack) {
         if (pack == null) return;
