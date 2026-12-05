@@ -6,6 +6,8 @@ import legacyconnector.v1_12_2.net.minecraft.nbt.NBTTagCompound;
 @com.google.gson.annotations.JsonAdapter(org.kylepitcock.legacyconnector.v1_12_2.bridge.LegacyGson1122.ItemStackAdapter.class)
 public final class ItemStack implements legacyconnector.v1_12_2.net.minecraftforge.common.capabilities.ICapabilityProvider {
     public static final ItemStack EMPTY = new ItemStack((Item) null);
+    /** Ore dictionary installs this only after initialization; most stacks are not registered ores. */
+    public static volatile java.util.function.Consumer<ItemStack> mcc$onOreItemIdentityChanged;
 
     private Item item;
     private int stackSize;
@@ -712,6 +714,20 @@ public final class ItemStack implements legacyconnector.v1_12_2.net.minecraftfor
 
     public void deserializeNBT(NBTTagCompound tag) {
         ItemStack parsed = new ItemStack(tag);
+        var listener = mcc$onOreItemIdentityChanged;
+        if (listener != null) {
+            // The ore candidate index and its indexed stack must change atomically.
+            synchronized (legacyconnector.v1_12_2.net.minecraftforge.oredict.OreDictionary.class) {
+                boolean itemChanged = this.item != parsed.item;
+                mcc$applyDeserialized(parsed);
+                if (itemChanged) listener.accept(this);
+            }
+        } else {
+            mcc$applyDeserialized(parsed);
+        }
+    }
+
+    private void mcc$applyDeserialized(ItemStack parsed) {
         this.item = parsed.item;
         this.stackSize = parsed.stackSize;
         this.itemDamage = parsed.itemDamage;

@@ -24,15 +24,106 @@ public class OreDictionary {
     private static final List<String> ID_TO_NAME = idToName;
     private static final Map<String, Integer> NAME_TO_ID = nameToId;
     /** Index = ore id, like Forge's field of the same name (mods remove an ore by reflection: RebornCore's OreUtil.remove replaces the list at the id). */
-    private static final List<NonNullList<ItemStack>> idToStack = new ArrayList<>();
+    private static final List<NonNullList<ItemStack>> idToStack = new OreLists();
     // Forge exposes the same backing ore lists in two independently indexed tables.
     private static final List<NonNullList<ItemStack>> idToStackUn = new ArrayList<>();
     private static final Map<Integer, List<Integer>> stackToId = new HashMap<>();
     /** Items added from migration rows; an explicit legacy registration replaces these fallbacks. */
     private static final Map<String, List<ItemStack>> MIGRATED = new HashMap<>();
 
+    /** Candidate ore IDs by the legacy item's identity. Values are ordered by ore ID. */
+    private record Candidates(java.util.IdentityHashMap<Item, int[]> byItem, int[] foreignLists,
+            java.util.Set<ItemStack> watchedStacks, int tableVersion) {}
+    private static Candidates candidates;
+
+    /** A mod may replace these lists reflectively; only lists we create can signal changes. */
+    private static final class LiveOres extends NonNullList<ItemStack> {
+        private int structuralVersion;
+        @Override public ItemStack set(int i, ItemStack value) {
+            synchronized (OreDictionary.class) { ItemStack old = super.set(i, value); candidates = null; return old; }
+        }
+        @Override public void add(int i, ItemStack value) {
+            synchronized (OreDictionary.class) { super.add(i, value); structuralVersion++; candidates = null; }
+        }
+        @Override public ItemStack remove(int i) {
+            synchronized (OreDictionary.class) { ItemStack old = super.remove(i); structuralVersion++; candidates = null; return old; }
+        }
+        @Override public void clear() {
+            synchronized (OreDictionary.class) { super.clear(); candidates = null; }
+        }
+        // A legacy optimization mixin may replace NonNullList's iterators with
+        // direct delegate iterators. Keep all public mutations observable here.
+        @Override public java.util.Iterator<ItemStack> iterator() { return listIterator(0); }
+        @Override public java.util.ListIterator<ItemStack> listIterator() { return listIterator(0); }
+        @Override public java.util.ListIterator<ItemStack> listIterator(int start) {
+            if (start < 0 || start > size()) throw new IndexOutOfBoundsException(start);
+            return new java.util.ListIterator<>() {
+                private int cursor = start, last = -1, expected = structuralVersion;
+                private void check() { if (expected != structuralVersion) throw new java.util.ConcurrentModificationException(); }
+                @Override public boolean hasNext() { return cursor < LiveOres.this.size(); }
+                @Override public ItemStack next() {
+                    check(); if (!hasNext()) throw new java.util.NoSuchElementException();
+                    last = cursor; return LiveOres.this.get(cursor++);
+                }
+                @Override public boolean hasPrevious() { return cursor > 0; }
+                @Override public ItemStack previous() {
+                    check(); if (!hasPrevious()) throw new java.util.NoSuchElementException();
+                    last = --cursor; return LiveOres.this.get(cursor);
+                }
+                @Override public int nextIndex() { return cursor; }
+                @Override public int previousIndex() { return cursor - 1; }
+                @Override public void remove() {
+                    check(); if (last < 0) throw new IllegalStateException();
+                    LiveOres.this.remove(last); if (last < cursor) cursor--; last = -1; expected = structuralVersion;
+                }
+                @Override public void set(ItemStack item) {
+                    check(); if (last < 0) throw new IllegalStateException(); LiveOres.this.set(last, item);
+                }
+                @Override public void add(ItemStack item) {
+                    check(); LiveOres.this.add(cursor, item); cursor++; last = -1; expected = structuralVersion;
+                }
+            };
+        }
+    }
+
+    /** Preserve Forge's list-shaped reflection API while detecting table edits. */
+    private static final class OreLists extends ArrayList<NonNullList<ItemStack>> {
+        int version() { return modCount; }
+        @Override public boolean add(NonNullList<ItemStack> v) { synchronized (OreDictionary.class) { boolean r=super.add(v); candidates=null; return r; } }
+        @Override public void add(int i, NonNullList<ItemStack> v) { synchronized (OreDictionary.class) { super.add(i,v); candidates=null; } }
+        @Override public boolean addAll(java.util.Collection<? extends NonNullList<ItemStack>> c) { synchronized (OreDictionary.class) { boolean r=super.addAll(c); if(r)candidates=null; return r; } }
+        @Override public boolean addAll(int i, java.util.Collection<? extends NonNullList<ItemStack>> c) { synchronized (OreDictionary.class) { boolean r=super.addAll(i,c); if(r)candidates=null; return r; } }
+        @Override public NonNullList<ItemStack> set(int i, NonNullList<ItemStack> v) { synchronized (OreDictionary.class) { var old=super.set(i,v); candidates=null; return old; } }
+        @Override public NonNullList<ItemStack> remove(int i) { synchronized (OreDictionary.class) { var old=super.remove(i); candidates=null; return old; } }
+        @Override public boolean remove(Object v) { synchronized (OreDictionary.class) { boolean r=super.remove(v); if(r)candidates=null; return r; } }
+        @Override public void clear() { synchronized (OreDictionary.class) { if(!isEmpty()){super.clear(); candidates=null;} } }
+        @Override protected void removeRange(int from, int to) { synchronized (OreDictionary.class) { super.removeRange(from,to); candidates=null; } }
+        @Override public boolean removeAll(java.util.Collection<?> c) { synchronized (OreDictionary.class) { boolean r=super.removeAll(c); if(r)candidates=null; return r; } }
+        @Override public boolean retainAll(java.util.Collection<?> c) { synchronized (OreDictionary.class) { boolean r=super.retainAll(c); if(r)candidates=null; return r; } }
+        @Override public boolean removeIf(java.util.function.Predicate<? super NonNullList<ItemStack>> f) { synchronized (OreDictionary.class) { boolean r=super.removeIf(f); if(r)candidates=null; return r; } }
+        @Override public void replaceAll(java.util.function.UnaryOperator<NonNullList<ItemStack>> f) { synchronized (OreDictionary.class) { super.replaceAll(f); candidates=null; } }
+        @Override public void sort(java.util.Comparator<? super NonNullList<ItemStack>> c) { synchronized (OreDictionary.class) { super.sort(c); candidates=null; } }
+        @Override public List<NonNullList<ItemStack>> subList(int from, int to) {
+            List<NonNullList<ItemStack>> view = super.subList(from, to);
+            return new java.util.AbstractList<>() {
+                @Override public NonNullList<ItemStack> get(int i) { return view.get(i); }
+                @Override public int size() { return view.size(); }
+                @Override public NonNullList<ItemStack> set(int i, NonNullList<ItemStack> v) {
+                    synchronized (OreDictionary.class) { var old = view.set(i, v); candidates = null; return old; }
+                }
+                @Override public void add(int i, NonNullList<ItemStack> v) {
+                    synchronized (OreDictionary.class) { view.add(i, v); candidates = null; }
+                }
+                @Override public NonNullList<ItemStack> remove(int i) {
+                    synchronized (OreDictionary.class) { var old = view.remove(i); candidates = null; return old; }
+                }
+            };
+        }
+    }
+
     static {
         VanillaOres.register();
+        ItemStack.mcc$onOreItemIdentityChanged = OreDictionary::mcc$stackItemChanged;
     }
 
     public static synchronized int getOreID(String name) {
@@ -41,7 +132,7 @@ public class OreDictionary {
             id = idToName.size();
             idToName.add(name);
             nameToId.put(name, id);
-            NonNullList<ItemStack> stacks = NonNullList.create();
+            NonNullList<ItemStack> stacks = new LiveOres();
             idToStack.add(stacks);
             idToStackUn.add(stacks);
         }
@@ -49,6 +140,7 @@ public class OreDictionary {
     }
 
     public static synchronized void rebakeMap() {
+        candidates = null;
         stackToId.clear();
         for (int id = 0; id < idToStack.size(); id++) {
             for (ItemStack stack : idToStack.get(id)) {
@@ -79,18 +171,64 @@ public class OreDictionary {
 
     public static synchronized int[] getOreIDs(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return new int[0];
-        List<Integer> ids = new ArrayList<>();
-        for (int oreId = 0; oreId < idToStack.size(); oreId++) {
-            for (ItemStack ore : idToStack.get(oreId)) {
-                if (!ore.isEmpty() && itemMatches(ore, stack, false)) {
-                    ids.add(oreId);
-                    break;
-                }
+        // A mod can replace the reflected table itself, not just an entry. Unknown
+        // table implementations cannot notify our index when they change.
+        if (!(idToStack instanceof OreLists)) return linearOreIDs(stack);
+        Candidates index = candidates;
+        if (index == null || index.tableVersion() != ((OreLists) idToStack).version()) candidates = index = buildCandidates();
+        int[] matching = index.byItem().get(stack.getItem());
+        int[] foreign = index.foreignLists();
+        if (matching == null && foreign.length == 0) return new int[0];
+        if (matching == null) matching = new int[0];
+        int[] out = new int[matching.length + foreign.length];
+        int count = 0, a = 0, b = 0;
+        while (a < matching.length || b < foreign.length) {
+            int oreId = b >= foreign.length || a < matching.length && matching[a] < foreign[b] ? matching[a++] : foreign[b++];
+            NonNullList<ItemStack> ores = idToStack.get(oreId);
+            for (int i = 0; i < ores.size(); i++) {
+                ItemStack ore = ores.get(i);
+                if (!ore.isEmpty() && itemMatches(ore, stack, false)) { out[count++] = oreId; break; }
             }
         }
-        int[] out = new int[ids.size()];
-        for (int i = 0; i < out.length; i++) out[i] = ids.get(i);
-        return out;
+        return count == out.length ? out : java.util.Arrays.copyOf(out, count);
+    }
+
+    private static int[] linearOreIDs(ItemStack stack) {
+        List<Integer> ids = new ArrayList<>();
+        for (int id = 0; id < idToStack.size(); id++) {
+            var ores = idToStack.get(id);
+            for (int i = 0; i < ores.size(); i++) {
+                ItemStack ore = ores.get(i);
+                if (!ore.isEmpty() && itemMatches(ore, stack, false)) { ids.add(id); break; }
+            }
+        }
+        return ids.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    private static Candidates buildCandidates() {
+        var byItem = new java.util.IdentityHashMap<Item, List<Integer>>();
+        var foreign = new ArrayList<Integer>();
+        java.util.Set<ItemStack> watched = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (int id = 0; id < idToStack.size(); id++) {
+            NonNullList<ItemStack> ores = idToStack.get(id);
+            if (!(ores instanceof LiveOres)) { foreign.add(id); continue; }
+            for (int i = 0; i < ores.size(); i++) {
+                ItemStack stack = ores.get(i);
+                watched.add(stack);
+                Item item = stack.getItem();
+                if (item == null) continue;
+                List<Integer> ids = byItem.computeIfAbsent(item, unused -> new ArrayList<>());
+                if (ids.isEmpty() || ids.get(ids.size() - 1) != id) ids.add(id);
+            }
+        }
+        var compact = new java.util.IdentityHashMap<Item, int[]>();
+        byItem.forEach((item, ids) -> compact.put(item, ids.stream().mapToInt(Integer::intValue).toArray()));
+        return new Candidates(compact, foreign.stream().mapToInt(Integer::intValue).toArray(), watched, ((OreLists) idToStack).version());
+    }
+
+    /** Only deserialization can change a registered legacy stack's item identity in place. */
+    private static synchronized void mcc$stackItemChanged(ItemStack stack) {
+        if (candidates != null && candidates.watchedStacks().contains(stack)) candidates = null;
     }
 
     public static synchronized NonNullList<ItemStack> getOres(String name) {
