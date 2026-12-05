@@ -11,10 +11,13 @@ public interface IForgeRegistryEntry<V> {
     Class<V> getRegistryType();
 
     class Impl<V extends IForgeRegistryEntry<V>> implements IForgeRegistryEntry<V> {
-        private ResourceLocation registryName;
-        private V mcc$delegateTarget;
+        // Keep Forge 1.12's declared field layout: some legacy code uses
+        // reflection to clear the third field before renaming an entry.
+        private com.google.common.reflect.TypeToken<V> token = new com.google.common.reflect.TypeToken<V>(getClass()) {};
         /** Forge's handle to the entry that stays valid when the registry is rebuilt. */
         public IRegistryDelegate<V> delegate = newDelegate();
+        private ResourceLocation registryName;
+        private V mcc$delegateTarget;
 
         /** For objects made without running constructors (placeholders): gives them their delegate. */
         public final void mcc$initDelegate() {
