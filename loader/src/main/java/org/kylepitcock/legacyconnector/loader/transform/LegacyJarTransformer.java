@@ -611,6 +611,8 @@ public final class LegacyJarTransformer {
                     result.notes.add("Original feature configuration initializes before constructing definitions");
             for (ClassNode node : nodes.values()) if (org.kylepitcock.legacyconnector.loader.transform.compat.KeyBindingPatch1122.apply(node))
                 result.notes.add("Key-binding overwrite falls back to native polling for unpatched bindings");
+            for (ClassNode node : nodes.values()) if (org.kylepitcock.legacyconnector.loader.transform.compat.ThaumicAdditionsJei1122.apply(node))
+                result.notes.add("Thaumic Additions JEI subtype treats an empty essentia container as having no aspects");
             if (org.kylepitcock.legacyconnector.loader.transform.compat.SledgehammerBootstrap1122.eligible(jar))
                 for (ClassNode node : nodes.values()) org.kylepitcock.legacyconnector.loader.transform.compat.SledgehammerBootstrap1122.apply(node);
             for (ClassNode node : nodes.values()) if (org.kylepitcock.legacyconnector.loader.transform.compat.StellarCoreStringPoolFallback.apply(node))

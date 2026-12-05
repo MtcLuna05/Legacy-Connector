@@ -16,10 +16,102 @@ public class ModelLoader extends legacyconnector.v1_12_2.net.minecraft.client.re
     private static final Map<org.apache.commons.lang3.tuple.Pair<legacyconnector.v1_12_2.net.minecraftforge.registries.IRegistryDelegate<Item>, Integer>,
             ModelResourceLocation> customModels = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
     private static final Map<Item, ItemMeshDefinition> MESH = new java.util.IdentityHashMap<>();
-
     public static synchronized void setCustomModelResourceLocation(Item item, int metadata, ModelResourceLocation model) {
         if (item != null) item.mcc$initDelegate();
         customModels.put(org.apache.commons.lang3.tuple.Pair.of(item == null ? null : item.delegate, metadata), model);
+    }
+
+    /** Forge's metadata map backed by the same pair-key map exposed to resource providers. */
+    public static synchronized it.unimi.dsi.fastutil.ints.Int2ObjectMap<ModelResourceLocation> mcc$registeredLocations(Object delegate) {
+        if (!(delegate instanceof legacyconnector.v1_12_2.net.minecraftforge.registries.IRegistryDelegate<?>)) return null;
+        var view = new LocationView(delegate);
+        return view.isEmpty() ? null : view;
+    }
+
+    /** Snapshot of registered delegates; each returned metadata map is a live view. */
+    public static synchronized Map<legacyconnector.v1_12_2.net.minecraftforge.registries.IRegistryDelegate<Item>,
+            it.unimi.dsi.fastutil.ints.Int2ObjectMap<ModelResourceLocation>> mcc$registeredLocations() {
+        var result = new java.util.IdentityHashMap<legacyconnector.v1_12_2.net.minecraftforge.registries.IRegistryDelegate<Item>,
+                it.unimi.dsi.fastutil.ints.Int2ObjectMap<ModelResourceLocation>>();
+        synchronized (customModels) {
+            for (var pair : customModels.keySet()) {
+                var delegate = pair.getLeft();
+                if (delegate != null) result.putIfAbsent(delegate, new LocationView(delegate));
+            }
+        }
+        return result;
+    }
+
+    /** Snapshot of mesh definitions registered directly through ModelLoader. */
+    public static synchronized Map<Item, ItemMeshDefinition> mcc$registeredMeshes() {
+        return new java.util.IdentityHashMap<>(MESH);
+    }
+
+    /** Metadata entries stay connected to reflective edits of Forge's customModels map. */
+    private static final class LocationView extends it.unimi.dsi.fastutil.ints.AbstractInt2ObjectMap<ModelResourceLocation> {
+        private final Object delegate;
+
+        private LocationView(Object delegate) { this.delegate = delegate; }
+        private org.apache.commons.lang3.tuple.Pair<Object, Integer> key(int meta) {
+            return org.apache.commons.lang3.tuple.Pair.of(delegate, meta);
+        }
+        @Override public ModelResourceLocation get(int meta) {
+            synchronized (customModels) { return customModels.get(key(meta)); }
+        }
+        @Override public boolean containsKey(int meta) {
+            synchronized (customModels) { return customModels.containsKey(key(meta)); }
+        }
+        @Override public ModelResourceLocation put(int meta, ModelResourceLocation model) {
+            @SuppressWarnings("unchecked")
+            var d = (legacyconnector.v1_12_2.net.minecraftforge.registries.IRegistryDelegate<Item>) delegate;
+            synchronized (customModels) { return customModels.put(org.apache.commons.lang3.tuple.Pair.of(d, meta), model); }
+        }
+        @Override public ModelResourceLocation remove(int meta) {
+            synchronized (customModels) { return customModels.remove(key(meta)); }
+        }
+        @Override public void clear() {
+            synchronized (customModels) { customModels.keySet().removeIf(pair -> java.util.Objects.equals(pair.getLeft(), delegate)); }
+        }
+        @Override public int size() {
+            synchronized (customModels) {
+                int count = 0;
+                for (var pair : customModels.keySet()) if (java.util.Objects.equals(pair.getLeft(), delegate)) count++;
+                return count;
+            }
+        }
+        @Override public it.unimi.dsi.fastutil.objects.ObjectSet<it.unimi.dsi.fastutil.ints.Int2ObjectMap.Entry<ModelResourceLocation>> int2ObjectEntrySet() {
+            return new it.unimi.dsi.fastutil.objects.AbstractObjectSet<>() {
+                @Override public int size() { return LocationView.this.size(); }
+                @Override public void clear() { LocationView.this.clear(); }
+                @Override public it.unimi.dsi.fastutil.objects.ObjectIterator<it.unimi.dsi.fastutil.ints.Int2ObjectMap.Entry<ModelResourceLocation>> iterator() {
+                    var keys = new java.util.TreeSet<Integer>();
+                    synchronized (customModels) {
+                        for (var pair : customModels.keySet()) if (java.util.Objects.equals(pair.getLeft(), delegate)) keys.add(pair.getRight());
+                    }
+                    var iterator = keys.iterator();
+                    return new it.unimi.dsi.fastutil.objects.ObjectIterator<>() {
+                        private Integer current;
+                        @Override public boolean hasNext() { return iterator.hasNext(); }
+                        @Override public it.unimi.dsi.fastutil.ints.Int2ObjectMap.Entry<ModelResourceLocation> next() {
+                            int meta = iterator.next();
+                            current = meta;
+                            return new it.unimi.dsi.fastutil.ints.AbstractInt2ObjectMap.BasicEntry<ModelResourceLocation>(meta, LocationView.this.get(meta)) {
+                                @Override public ModelResourceLocation setValue(ModelResourceLocation model) {
+                                    var old = LocationView.this.put(meta, model);
+                                    value = model;
+                                    return old;
+                                }
+                            };
+                        }
+                        @Override public void remove() {
+                            if (current == null) throw new IllegalStateException();
+                            LocationView.this.remove(current.intValue());
+                            current = null;
+                        }
+                    };
+                }
+            };
+        }
     }
 
     private static final Map<legacyconnector.v1_12_2.net.minecraft.block.Block, legacyconnector.v1_12_2.net.minecraft.client.renderer.block.statemap.IStateMapper> STATE_MAPPERS =
