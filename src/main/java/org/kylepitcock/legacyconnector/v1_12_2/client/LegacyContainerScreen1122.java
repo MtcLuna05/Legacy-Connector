@@ -135,6 +135,11 @@ public class LegacyContainerScreen1122 extends AbstractContainerScreen<LegacyMen
     }
 
     @Override
+    public AbstractContainerScreen<?> mcc$containerScreen() {
+        return this;
+    }
+
+    @Override
     public boolean mouseClicked(double x, double y, int button) {
         syncSlots();
         if (legacy != null && !failed) {

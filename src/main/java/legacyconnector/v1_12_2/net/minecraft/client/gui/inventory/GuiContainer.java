@@ -16,7 +16,7 @@ import legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation;
  * usual override ({@code drawDefaultBackground(); super.drawScreen(..); renderHoveredToolTip(..)}) draws as in 1.12. Slot clicking and
  * dragging are modern.
  */
-public abstract class GuiContainer extends GuiScreen {
+public abstract class GuiContainer extends GuiScreen implements org.kylepitcock.legacyconnector.compat.jdk.ReflectionCompat.FieldSync {
     public static final ResourceLocation INVENTORY_BACKGROUND = new ResourceLocation("textures/gui/container/inventory.png");
     protected int xSize = 176;
     protected int ySize = 166;
@@ -24,6 +24,8 @@ public abstract class GuiContainer extends GuiScreen {
     protected int guiLeft;
     protected int guiTop;
     protected Slot hoveredSlot;
+    private boolean ignoreMouseUp;
+    private int dragSplittingButton;
     protected boolean dragSplitting;
     protected final Set<Slot> dragSplittingSlots = new HashSet<>();
     protected ItemStack draggedStack = ItemStack.EMPTY;
@@ -78,9 +80,38 @@ public abstract class GuiContainer extends GuiScreen {
         void mcc$renderTooltip(int mouseX, int mouseY);
 
         Slot mcc$hoveredSlot();
+
+        net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?> mcc$containerScreen();
     }
 
     private Host mcc$host;
+
+    /** Keep legacy reflective container input state backed by the actual screen handling clicks. */
+    @Override
+    public void mcc$beforeFieldRead(java.lang.reflect.Field field) {
+        if (field.getDeclaringClass() != GuiContainer.class || mcc$host == null) return;
+        var screen = mcc$host.mcc$containerScreen();
+        if (screen == null) return;
+        var owner = net.minecraft.client.gui.screens.inventory.AbstractContainerScreen.class;
+        switch (field.getName()) {
+            case "ignoreMouseUp" -> ignoreMouseUp = org.kylepitcock.legacyconnector.v1_12_2.client.Fields1122.getBoolean(owner, screen, "skipNextRelease");
+            case "dragSplitting" -> dragSplitting = org.kylepitcock.legacyconnector.v1_12_2.client.Fields1122.getBoolean(owner, screen, "isQuickCrafting");
+            case "dragSplittingButton" -> dragSplittingButton = org.kylepitcock.legacyconnector.v1_12_2.client.Fields1122.getInt(owner, screen, "quickCraftingButton");
+        }
+    }
+
+    @Override
+    public void mcc$afterFieldWrite(java.lang.reflect.Field field) {
+        if (field.getDeclaringClass() != GuiContainer.class || mcc$host == null) return;
+        var screen = mcc$host.mcc$containerScreen();
+        if (screen == null) return;
+        var owner = net.minecraft.client.gui.screens.inventory.AbstractContainerScreen.class;
+        switch (field.getName()) {
+            case "ignoreMouseUp" -> org.kylepitcock.legacyconnector.v1_12_2.client.Fields1122.set(owner, screen, "skipNextRelease", ignoreMouseUp);
+            case "dragSplitting" -> org.kylepitcock.legacyconnector.v1_12_2.client.Fields1122.set(owner, screen, "isQuickCrafting", dragSplitting);
+            case "dragSplittingButton" -> org.kylepitcock.legacyconnector.v1_12_2.client.Fields1122.set(owner, screen, "quickCraftingButton", dragSplittingButton);
+        }
+    }
 
     public GuiContainer(Container inventorySlotsIn) {
         this.inventorySlots = inventorySlotsIn;
