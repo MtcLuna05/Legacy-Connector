@@ -3,6 +3,8 @@ package legacyconnector.v1_7_10.org.lwjgl.input;
 /** LWJGL 2 mouse polling on top of the modern game's window. */
 public class Mouse {
     public static boolean isButtonDown(int button) {
+        // LWJGL 2 returns false for an out-of-range button; GLFW reports an error instead.
+        if (!org.kylepitcock.legacyconnector.core.input.MouseButtons.valid(button)) return false;
         try {
             var mc = net.minecraft.client.Minecraft.getInstance();
             if (mc == null || mc.getWindow() == null) return false;
