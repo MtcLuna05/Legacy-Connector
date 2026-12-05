@@ -444,7 +444,10 @@ public final class Platform1122 implements LegacyPlatform {
 
     @Override
     public void coreModPhase(String phase) {
-        if ("postInit".equals(phase)) Loader.mcc$distributeState(LoaderState.POSTINITIALIZATION);
+        if ("postInit".equals(phase)) {
+            injectItemStackHolders(); // Forge reinjects after IMC, before postInit
+            Loader.mcc$distributeState(LoaderState.POSTINITIALIZATION);
+        }
     }
 
     @Override
@@ -498,6 +501,7 @@ public final class Platform1122 implements LegacyPlatform {
         MISSING_HOLDERS.clear();
         injectObjectHolders();
         if (!MISSING_HOLDERS.isEmpty()) LOG.warn("Object holders with nothing registered under their name: {}", MISSING_HOLDERS);
+        injectItemStackHolders(); // Forge injects these after all registry events, before init
     }
 
     private static void addRegistryEvent(java.util.List<RegistryEventOrder1122.Named> events, String name,
@@ -522,6 +526,32 @@ public final class Platform1122 implements LegacyPlatform {
 
     private static final java.util.Set<String> LOG_MODDED_HOLDERS = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final java.util.Set<String> MISSING_HOLDERS = new java.util.TreeSet<>();
+
+    /** Populate static stack holders from the active item registry, preserving metadata and SNBT. */
+    private static void injectItemStackHolders() {
+        int injected = 0;
+        java.util.Set<Field> seen = new java.util.HashSet<>();
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
+        var table = legacyconnector.v1_12_2.net.minecraftforge.fml.common.discovery.ASMDataTable.mcc$get();
+        String annotation = legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.GameRegistry.ItemStackHolder.class.getName();
+        // The global FML scan also includes legacy classes moved to a shared game library, and
+        // avoids visiting one translated file once for each mod container it declares.
+        for (var a : table.getAll(annotation)) {
+            try {
+                Class<?> owner = Class.forName(a.getClassName(), false, loader);
+                Field field = owner.getDeclaredField(a.getObjectName());
+                if (!seen.add(field)) continue;
+                var holder = field.getAnnotation(legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.GameRegistry.ItemStackHolder.class);
+                if (holder == null || !Modifier.isStatic(field.getModifiers()) || field.getType() != legacyconnector.v1_12_2.net.minecraft.item.ItemStack.class) continue;
+                var value = legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.GameRegistry.makeItemStack(holder.value(), holder.meta(), 1, holder.nbt());
+                org.kylepitcock.legacyconnector.core.StaticFields.set(field, value);
+                injected++;
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
+                LOG.warn("Cannot inject item stack holder {}.{}: {}", a.getClassName(), a.getObjectName(), e.toString());
+            }
+        }
+        if (injected != 0) LOG.info("Injected {} legacy item stack holder(s)", injected);
+    }
 
     /** {@code ObjectHolderRegistry.applyObjectHolders()}: mods refill their holders after registering late. */
     public static void applyObjectHolders() {
