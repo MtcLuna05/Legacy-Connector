@@ -606,6 +606,9 @@ public final class LegacyJarTransformer {
         if (optionalStripped > 0) result.notes.add("Stripped " + optionalStripped + " @Optional interface(s)/method(s) for absent mods");
         if (version == LegacyVersion.V1_12_2) {
             for (ClassNode node : nodes.values()) org.kylepitcock.legacyconnector.loader.transform.compat.CraftTweakerSidecar1122.apply(node);
+            if (org.kylepitcock.legacyconnector.loader.transform.compat.Nae2Bootstrap1122.eligible(jar))
+                for (ClassNode node : nodes.values()) if (org.kylepitcock.legacyconnector.loader.transform.compat.Nae2Bootstrap1122.apply(node))
+                    result.notes.add("Original feature configuration initializes before constructing definitions");
             for (ClassNode node : nodes.values()) if (org.kylepitcock.legacyconnector.loader.transform.compat.KeyBindingPatch1122.apply(node))
                 result.notes.add("Key-binding overwrite falls back to native polling for unpatched bindings");
             if (org.kylepitcock.legacyconnector.loader.transform.compat.SledgehammerBootstrap1122.eligible(jar))
