@@ -148,11 +148,13 @@ public final class Assets1122 implements GeneratedPack.Contributor {
         } finally {
             EXTERNAL_BLOCKSTATES.remove();
             USED_EXTERNAL_BLOCKSTATES.remove();
+            RUNTIME_MODELS.remove();
         }
     }
 
     private static void translateAllLocked(Map<String, Supplier<byte[]>> out, boolean clientPack) {
         long t0 = System.nanoTime();
+        RUNTIME_MODELS.set(new java.util.LinkedHashMap<>());
         if (clientPack) org.kylepitcock.legacyconnector.core.pack.GameResourcesFolderPack.setTranslatedBlockstates(java.util.Map.of());
         LOADER_VARIANTS.clear();
         LOADER_SUBS.clear();
@@ -233,6 +235,7 @@ public final class Assets1122 implements GeneratedPack.Contributor {
         // Publish only after all translation succeeded. The folder serves these states at its own priority;
         // keep their generated models, but avoid a duplicate blockstate at this pack's priority.
         if (clientPack) {
+            org.kylepitcock.legacyconnector.core.pack.LegacyRuntimeModelsPack.publish(RUNTIME_MODELS.get());
             org.kylepitcock.legacyconnector.core.pack.GameResourcesFolderPack.setTranslatedBlockstates(translatedExternal);
             for (var id : translatedExternal.keySet()) out.remove("assets/" + id.getNamespace() + "/" + id.getPath());
         }
@@ -1812,6 +1815,34 @@ public final class Assets1122 implements GeneratedPack.Contributor {
 
     /** Whether a resource of the mods exists, by path: the same few thousand model and texture paths are asked once per block state. */
     private static final Map<String, Boolean> RESOURCE_EXISTS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final ThreadLocal<Map<ResourceLocation, byte[]>> RUNTIME_MODELS = ThreadLocal.withInitial(java.util.LinkedHashMap::new);
+
+    private static final java.lang.reflect.Method RUNTIME_MODEL_CONVERTER = runtimeModelConverter();
+
+    private static java.lang.reflect.Method runtimeModelConverter() {
+        try {
+            return Class.forName("org.kylepitcock.legacyconnector.loader.resource.LegacyResourceConverter")
+                    .getMethod("runtimeModel", String.class, byte[].class);
+        } catch (ReflectiveOperationException | LinkageError e) {
+            return null;
+        }
+    }
+
+    /** Publish the pack-generated model below normal mod/user packs, using the loader's ordinary conversion. */
+    private static boolean publishRuntimeModel(String file, JsonObject model) {
+        if (RUNTIME_MODEL_CONVERTER == null) return false;
+        int slash = file.indexOf('/', "assets/".length());
+        ResourceLocation id = slash < 0 ? null : ResourceLocation.tryBuild(file.substring("assets/".length(), slash), file.substring(slash + 1));
+        if (id == null) return false;
+        try {
+            byte[] converted = (byte[]) RUNTIME_MODEL_CONVERTER.invoke(null, file, GSON.toJson(model).getBytes(StandardCharsets.UTF_8));
+            if (converted == null) return false;
+            RUNTIME_MODELS.get().putIfAbsent(id, converted);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            return false;
+        }
+    }
 
     private static boolean modelExists(String namespace, String path) {
         return resourceExists("assets/" + namespace + "/models/" + path + ".json");
@@ -1833,6 +1864,7 @@ public final class Assets1122 implements GeneratedPack.Contributor {
         if (depth > 12) return false;
         JsonObject m = readJson(file);
         if (m == null) return false;
+        if (!resourceExists(file) && !publishRuntimeModel(file, m)) return false;
         if (!m.has("parent") || !m.get("parent").isJsonPrimitive()) return true;
         String parent = m.get("parent").getAsString().toLowerCase(java.util.Locale.ROOT);
         if (parent.startsWith("builtin/") || parent.startsWith("minecraft:")) return true;

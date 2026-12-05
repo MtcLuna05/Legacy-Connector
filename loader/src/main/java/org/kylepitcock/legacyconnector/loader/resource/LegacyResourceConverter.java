@@ -30,6 +30,16 @@ import org.kylepitcock.legacyconnector.loader.LegacyVersion;
  * </ul>
  */
 public final class LegacyResourceConverter {
+    /** Convert a runtime-generated legacy model using the same rules as a model from a jar. */
+    public static byte[] runtimeModel(String assetPath, byte[] data) {
+        if (assetPath == null || data == null || !assetPath.startsWith("assets/")
+                || !assetPath.contains("/models/") || !assetPath.endsWith(".json") || !isVanillaShapedModel(data)) return null;
+        byte[] converted = lowercaseResourceRefs(data);
+        converted = qualifySelfParent(converted, assetPath);
+        converted = renameForgeModelLoader(converted);
+        byte[] readable = dropUnreadableOverrides(converted, assetPath);
+        return readable == null ? converted : readable;
+    }
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("Legacy Connector");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
