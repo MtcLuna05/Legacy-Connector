@@ -28,9 +28,17 @@ final class InputEvents1122 {
         NeoForge.EVENT_BUS.addListener(InputEvents1122::onSound);
     }
 
-    /** FML posted KeyInputEvent for every key change. */
+    /** FML posted KeyInputEvent from the game's keyboard tick, not normal GUI text entry. */
     private static void onKey(net.neoforged.neoforge.client.event.InputEvent.Key e) {
         if (!ScreenEvents1122.wants(InputEvent.KeyInputEvent.class)) return;
+        // 1.12 ran its global keyboard tick only while no screen was open, or while
+        // the open GuiScreen explicitly allowed gameplay input. NeoForge's key
+        // event also fires while typing in ordinary menus (including before joining).
+        var screen = Minecraft.getInstance().screen;
+        if (screen != null) {
+            var legacyScreen = ScreenEvents1122.legacyOf(screen);
+            if (legacyScreen == null || !legacyScreen.allowUserInput) return;
+        }
         int key = org.kylepitcock.legacyconnector.v1_7_10.client.LegacyKeys.toLegacy(e.getKey());
         boolean outer = InputEvent1122.keyDispatching;
         int ok = InputEvent1122.eventKey;
