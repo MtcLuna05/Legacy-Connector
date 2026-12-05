@@ -323,7 +323,8 @@ public final class LibraryBridges {
             LegacyVersion family = jar.version.family();
             if (family != LegacyVersion.V1_7_10 && family != LegacyVersion.V1_12_2) continue;
             families.add(family);
-            if (!userSkips.contains("baubles") && jar.mods.stream().anyMatch(mod -> "baubles".equalsIgnoreCase(mod.legacyId))) {
+            if (!userSkips.contains("baubles") && jar.mods.stream().anyMatch(mod -> "baubles".equalsIgnoreCase(mod.legacyId))
+                    && BundledLibraries.safeEarlyProvider(jar)) {
                 baublesFamilies.add(family);
             }
         }
