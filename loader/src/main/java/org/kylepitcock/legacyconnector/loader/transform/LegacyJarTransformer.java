@@ -606,6 +606,7 @@ public final class LegacyJarTransformer {
         if (optionalStripped > 0) result.notes.add("Stripped " + optionalStripped + " @Optional interface(s)/method(s) for absent mods");
         if (version == LegacyVersion.V1_12_2) {
             for (ClassNode node : nodes.values()) org.kylepitcock.legacyconnector.loader.transform.compat.CraftTweakerSidecar1122.apply(node);
+            for (ClassNode node : nodes.values()) org.kylepitcock.legacyconnector.loader.transform.compat.SledgehammerBootstrap1122.apply(node);
             for (ClassNode node : nodes.values()) if (org.kylepitcock.legacyconnector.loader.transform.compat.StellarCoreStringPoolFallback.apply(node))
                 result.notes.add("Optional string pool unavailable: string canonicalization keeps values unchanged instead of failing");
         }
