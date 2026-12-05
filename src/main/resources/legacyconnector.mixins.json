@@ -125,6 +125,7 @@
     "CollisionContextOfNullMixin"
   ],
   "client": [
+    "MinecraftEarlyPackProgressMixin",
     "ItemColorsAccess",
     "ContainerMouseStateAccess",
     "InventoryScreenLegacyLayoutMixin",
