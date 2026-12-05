@@ -608,6 +608,8 @@ public final class LegacyJarTransformer {
             for (ClassNode node : nodes.values()) org.kylepitcock.legacyconnector.loader.transform.compat.CraftTweakerSidecar1122.apply(node);
             for (ClassNode node : nodes.values()) if (org.kylepitcock.legacyconnector.loader.transform.compat.KeyBindingPatch1122.apply(node))
                 result.notes.add("Key-binding overwrite falls back to native polling for unpatched bindings");
+            if (org.kylepitcock.legacyconnector.loader.transform.compat.SledgehammerBootstrap1122.eligible(jar))
+                for (ClassNode node : nodes.values()) org.kylepitcock.legacyconnector.loader.transform.compat.SledgehammerBootstrap1122.apply(node);
             for (ClassNode node : nodes.values()) if (org.kylepitcock.legacyconnector.loader.transform.compat.StellarCoreStringPoolFallback.apply(node))
                 result.notes.add("Optional string pool unavailable: string canonicalization keeps values unchanged instead of failing");
         }
