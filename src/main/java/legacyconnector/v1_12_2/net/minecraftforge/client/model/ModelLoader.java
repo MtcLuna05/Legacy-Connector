@@ -14,22 +14,27 @@ import legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation;
 public class ModelLoader extends legacyconnector.v1_12_2.net.minecraft.client.renderer.block.model.ModelBakery {
     private static final Map<Item, Map<Integer, ModelResourceLocation>> CUSTOM = new java.util.IdentityHashMap<>();
     private static final Map<Item, ItemMeshDefinition> MESH = new java.util.IdentityHashMap<>();
+    private static final Map<legacyconnector.v1_12_2.net.minecraftforge.registries.IRegistryDelegate<Item>,
+            it.unimi.dsi.fastutil.ints.Int2ObjectMap<ModelResourceLocation>> LOCATIONS = new java.util.IdentityHashMap<>();
 
     public static synchronized void setCustomModelResourceLocation(Item item, int metadata, ModelResourceLocation model) {
-        CUSTOM.computeIfAbsent(item, k -> new it.unimi.dsi.fastutil.ints.Int2ObjectAVLTreeMap<>()).put(metadata, model);
+        var models = CUSTOM.computeIfAbsent(item, k -> new it.unimi.dsi.fastutil.ints.Int2ObjectAVLTreeMap<>());
+        models.put(metadata, model);
+        if (item != null) {
+            item.mcc$initDelegate();
+            LOCATIONS.put(item.delegate, (it.unimi.dsi.fastutil.ints.Int2ObjectMap<ModelResourceLocation>) models);
+        }
     }
 
     /** Forge's metadata map for an item, including registrations made directly through ModelLoader. */
-    public static synchronized it.unimi.dsi.fastutil.ints.Int2ObjectMap<ModelResourceLocation> mcc$registeredLocations(Item item) {
-        return (it.unimi.dsi.fastutil.ints.Int2ObjectMap<ModelResourceLocation>) CUSTOM.get(item);
+    public static synchronized it.unimi.dsi.fastutil.ints.Int2ObjectMap<ModelResourceLocation> mcc$registeredLocations(Object delegate) {
+        return LOCATIONS.get(delegate);
     }
 
     /** Snapshot of registered item/delegate pairs; inner metadata maps remain live. */
-    public static synchronized Map<Item, it.unimi.dsi.fastutil.ints.Int2ObjectMap<ModelResourceLocation>> mcc$registeredLocations() {
-        var result = new java.util.IdentityHashMap<Item, it.unimi.dsi.fastutil.ints.Int2ObjectMap<ModelResourceLocation>>();
-        for (var entry : CUSTOM.entrySet()) result.put(entry.getKey(),
-                (it.unimi.dsi.fastutil.ints.Int2ObjectMap<ModelResourceLocation>) entry.getValue());
-        return result;
+    public static synchronized Map<legacyconnector.v1_12_2.net.minecraftforge.registries.IRegistryDelegate<Item>,
+            it.unimi.dsi.fastutil.ints.Int2ObjectMap<ModelResourceLocation>> mcc$registeredLocations() {
+        return new java.util.IdentityHashMap<>(LOCATIONS);
     }
 
     /** Snapshot of mesh definitions registered directly through ModelLoader. */
