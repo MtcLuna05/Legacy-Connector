@@ -1,7 +1,6 @@
 package legacyconnector.v1_12_2.net.minecraftforge.client.model;
 
 import java.util.Map;
-import java.util.TreeMap;
 import legacyconnector.v1_12_2.net.minecraft.client.renderer.ItemMeshDefinition;
 import legacyconnector.v1_12_2.net.minecraft.client.renderer.block.model.ModelResourceLocation;
 import legacyconnector.v1_12_2.net.minecraft.item.Item;
@@ -17,7 +16,25 @@ public class ModelLoader extends legacyconnector.v1_12_2.net.minecraft.client.re
     private static final Map<Item, ItemMeshDefinition> MESH = new java.util.IdentityHashMap<>();
 
     public static synchronized void setCustomModelResourceLocation(Item item, int metadata, ModelResourceLocation model) {
-        CUSTOM.computeIfAbsent(item, k -> new TreeMap<>()).put(metadata, model);
+        CUSTOM.computeIfAbsent(item, k -> new it.unimi.dsi.fastutil.ints.Int2ObjectAVLTreeMap<>()).put(metadata, model);
+    }
+
+    /** Forge's metadata map for an item, including registrations made directly through ModelLoader. */
+    public static synchronized it.unimi.dsi.fastutil.ints.Int2ObjectMap<ModelResourceLocation> mcc$registeredLocations(Item item) {
+        return (it.unimi.dsi.fastutil.ints.Int2ObjectMap<ModelResourceLocation>) CUSTOM.get(item);
+    }
+
+    /** Snapshot of registered item/delegate pairs; inner metadata maps remain live. */
+    public static synchronized Map<Item, it.unimi.dsi.fastutil.ints.Int2ObjectMap<ModelResourceLocation>> mcc$registeredLocations() {
+        var result = new java.util.IdentityHashMap<Item, it.unimi.dsi.fastutil.ints.Int2ObjectMap<ModelResourceLocation>>();
+        for (var entry : CUSTOM.entrySet()) result.put(entry.getKey(),
+                (it.unimi.dsi.fastutil.ints.Int2ObjectMap<ModelResourceLocation>) entry.getValue());
+        return result;
+    }
+
+    /** Snapshot of mesh definitions registered directly through ModelLoader. */
+    public static synchronized Map<Item, ItemMeshDefinition> mcc$registeredMeshes() {
+        return new java.util.IdentityHashMap<>(MESH);
     }
 
     private static final Map<legacyconnector.v1_12_2.net.minecraft.block.Block, legacyconnector.v1_12_2.net.minecraft.client.renderer.block.statemap.IStateMapper> STATE_MAPPERS =
