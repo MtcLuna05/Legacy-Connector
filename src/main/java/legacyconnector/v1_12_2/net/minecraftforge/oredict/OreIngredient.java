@@ -8,12 +8,15 @@ import legacyconnector.v1_12_2.net.minecraft.item.crafting.Ingredient;
 /** An ingredient of an ore dictionary name. */
 public class OreIngredient extends Ingredient {
     private final String ore;
+    /** Name retained for legacy transformers that expose an ingredient's original dictionary key. */
+    public String oreName;
     private final NonNullList<ItemStack> ores;
 
     public OreIngredient(String ore) {
         super(0);
         this.ores = OreDictionary.getOres(ore);
         this.ore = ore;
+        this.oreName = ore;
         this.mcc$source = ore;
     }
 
