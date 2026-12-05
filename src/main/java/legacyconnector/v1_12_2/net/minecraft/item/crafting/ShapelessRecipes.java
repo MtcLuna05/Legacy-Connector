@@ -10,11 +10,16 @@ public class ShapelessRecipes extends IForgeRegistryEntry.Impl<IRecipe> implemen
     private final ItemStack recipeOutput;
     public final NonNullList<Ingredient> recipeItems;
     private final String group;
+    /** Forge 1.12 exposes this to reflective recipe optimizers. */
+    private final boolean isSimple;
 
     public ShapelessRecipes(String group, ItemStack output, NonNullList<Ingredient> ingredients) {
         this.group = group;
         this.recipeOutput = output;
         this.recipeItems = ingredients;
+        boolean simple = true;
+        for (Ingredient ingredient : ingredients) simple &= ingredient.isSimple();
+        this.isSimple = simple;
     }
 
     @Override
