@@ -11,6 +11,10 @@ import legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation;
 public class FMLClientHandler {
     private static final FMLClientHandler INSTANCE = new FMLClientHandler();
 
+    /** FML's ordered list of mod packs, also accessed reflectively by resource providers. */
+    private final java.util.List<legacyconnector.v1_12_2.net.minecraft.client.resources.IResourcePack> resourcePackList = new java.util.ArrayList<>();
+    private final java.util.Map<String, legacyconnector.v1_12_2.net.minecraft.client.resources.IResourcePack> resourcePackMap = new java.util.HashMap<>();
+
     /** FML's records of textures that failed to load (private; mods read them by reflection to report broken textures: Blood Magic). They stay empty here. */
     @SuppressWarnings("unused")
     private final com.google.common.collect.SetMultimap<String, ResourceLocation> missingTextures = com.google.common.collect.HashMultimap.create();
@@ -133,16 +137,27 @@ public class FMLClientHandler {
     }
 
     /** The resource pack of a mod's files (its jar or folder), or null for an unknown mod. */
-    public legacyconnector.v1_12_2.net.minecraft.client.resources.IResourcePack getResourcePackFor(String modId) {
+    public synchronized legacyconnector.v1_12_2.net.minecraft.client.resources.IResourcePack getResourcePackFor(String modId) {
+        if (modId == null) return null;
+        var existing = resourcePackMap.get(modId);
+        if (existing != null) return existing;
         // a legacy mod: FML's pack over its jar or folder, which knows its mod container
-        var legacy = modId == null ? null : legacyconnector.v1_12_2.net.minecraftforge.fml.common.Loader.instance().getIndexedModList().get(modId);
+        var legacy = legacyconnector.v1_12_2.net.minecraftforge.fml.common.Loader.instance().getIndexedModList().get(modId);
+        legacyconnector.v1_12_2.net.minecraft.client.resources.IResourcePack pack;
         if (legacy != null && legacy.getSource() != null && legacy.getSource().exists()) {
-            return legacy.getSource().isDirectory() ? new FMLFolderResourcePack(legacy) : new FMLFileResourcePack(legacy);
+            pack = legacy.getSource().isDirectory() ? new FMLFolderResourcePack(legacy) : new FMLFileResourcePack(legacy);
+        } else {
+            var file = net.neoforged.fml.ModList.get().getModFileById(modId);
+            if (file == null) return null;
+            java.io.File path = file.getFile().getFilePath().toFile();
+            pack = path.isDirectory() ? new legacyconnector.v1_12_2.net.minecraft.client.resources.FolderResourcePack(path)
+                    : new legacyconnector.v1_12_2.net.minecraft.client.resources.FileResourcePack(path);
         }
-        var file = modId == null ? null : net.neoforged.fml.ModList.get().getModFileById(modId);
-        if (file == null) return null;
-        java.io.File path = file.getFile().getFilePath().toFile();
-        return path.isDirectory() ? new legacyconnector.v1_12_2.net.minecraft.client.resources.FolderResourcePack(path)
-                : new legacyconnector.v1_12_2.net.minecraft.client.resources.FileResourcePack(path);
+        resourcePackMap.put(modId, pack);
+        resourcePackList.add(pack);
+        if (Minecraft.getMinecraft().getResourceManager() instanceof legacyconnector.v1_12_2.net.minecraft.client.resources.SimpleReloadableResourceManager manager) {
+            manager.mcc$addModPack(modId, pack);
+        }
+        return pack;
     }
 }
