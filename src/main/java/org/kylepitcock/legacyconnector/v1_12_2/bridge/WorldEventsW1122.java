@@ -16,6 +16,11 @@ import legacyconnector.v1_12_2.net.minecraftforge.fml.common.eventhandler.Event;
 public final class WorldEventsW1122 {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("LegacyConnector/1.12.2");
     private static final java.util.concurrent.atomic.AtomicInteger FAILURES = new java.util.concurrent.atomic.AtomicInteger();
+    private record WatchedChunk(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension, long pos) {}
+    // Neither the player nor its formerly watched chunks should be kept alive by this bridge.
+    private static final java.util.Map<net.minecraft.server.level.ServerPlayer,
+            java.util.Map<WatchedChunk, java.lang.ref.WeakReference<net.minecraft.world.level.chunk.LevelChunk>>> WATCHED =
+            new com.google.common.collect.MapMaker().weakKeys().makeMap();
     private static boolean registered;
 
     private WorldEventsW1122() {}
@@ -47,7 +52,11 @@ public final class WorldEventsW1122 {
         registered = true;
         var bus = net.neoforged.neoforge.common.NeoForge.EVENT_BUS;
         bus.addListener((net.neoforged.neoforge.event.level.ChunkWatchEvent.Watch e) -> {
-            if (!listens(ChunkWatchEvent.Watch.class)) return;
+            boolean watch = listens(ChunkWatchEvent.Watch.class);
+            if (!watch && !listens(ChunkWatchEvent.UnWatch.class)) return;
+            WATCHED.computeIfAbsent(e.getPlayer(), ignored -> new java.util.concurrent.ConcurrentHashMap<>())
+                    .put(new WatchedChunk(e.getLevel().dimension(), e.getPos().toLong()), new java.lang.ref.WeakReference<>(e.getChunk()));
+            if (!watch) return;
             var p = player(e.getPlayer());
             if (p == null) return;
             var world = WorldBridge1122.wrap(e.getLevel());
@@ -57,11 +66,14 @@ public final class WorldEventsW1122 {
             if (!listens(ChunkWatchEvent.UnWatch.class)) return;
             var p = player(e.getPlayer());
             if (p == null) return;
-            // Forge 1.12 gave the chunk being unwatched (mods read its world): the chunk is still loaded when the player stops watching it
-            var chunk = e.getLevel().getChunkSource().getChunkNow(e.getPos().x, e.getPos().z);
-            post(chunk != null
-                    ? new ChunkWatchEvent.UnWatch(legacyconnector.v1_12_2.net.minecraft.world.chunk.Chunk.mcc$of(WorldBridge1122.wrap(e.getLevel()), chunk), p)
-                    : new ChunkWatchEvent.UnWatch(legacyconnector.v1_12_2.net.minecraft.util.math.ChunkPos.mcc$of(e.getPos()), p));
+            var watched = WATCHED.get(e.getPlayer());
+            var previous = watched == null ? null : watched.remove(new WatchedChunk(e.getLevel().dimension(), e.getPos().toLong()));
+            var chunk = previous == null ? null : previous.get();
+            if (chunk == null) chunk = e.getLevel().getChunkSource().getChunkNow(e.getPos().x, e.getPos().z);
+            // Forge skipped UnWatch when its chunk had never loaded. NeoForge can unwatch a pending, unsent chunk;
+            // never generate or reload one just to deliver the event, and do not invent a null chunk instance.
+            if (chunk != null) post(new ChunkWatchEvent.UnWatch(
+                    legacyconnector.v1_12_2.net.minecraft.world.chunk.Chunk.mcc$of(WorldBridge1122.wrap(e.getLevel()), chunk), p));
         });
         bus.addListener((net.neoforged.neoforge.event.level.NoteBlockEvent.Play e) -> {
             if (!listens(NoteBlockEvent.Play.class) || !(e.getLevel() instanceof net.minecraft.world.level.Level level)) return;
