@@ -606,6 +606,8 @@ public final class LegacyJarTransformer {
         if (optionalStripped > 0) result.notes.add("Stripped " + optionalStripped + " @Optional interface(s)/method(s) for absent mods");
         if (version == LegacyVersion.V1_12_2) {
             for (ClassNode node : nodes.values()) org.kylepitcock.legacyconnector.loader.transform.compat.CraftTweakerSidecar1122.apply(node);
+            for (ClassNode node : nodes.values()) if (org.kylepitcock.legacyconnector.loader.transform.compat.KeyBindingPatch1122.apply(node))
+                result.notes.add("Key-binding overwrite falls back to native polling for unpatched bindings");
             for (ClassNode node : nodes.values()) if (org.kylepitcock.legacyconnector.loader.transform.compat.StellarCoreStringPoolFallback.apply(node))
                 result.notes.add("Optional string pool unavailable: string canonicalization keeps values unchanged instead of failing");
         }
