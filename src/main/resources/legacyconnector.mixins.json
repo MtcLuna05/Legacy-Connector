@@ -125,6 +125,7 @@
     "CollisionContextOfNullMixin"
   ],
   "client": [
+    "KeyboardCharacterPostMixin",
     "MinecraftEarlyPackProgressMixin",
     "ItemColorsAccess",
     "ContainerMouseStateAccess",
