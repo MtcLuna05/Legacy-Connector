@@ -313,7 +313,16 @@ public final class LibraryBridges {
     /** A state-only bridge must never intercept the original provider's own calls, even if its jar was renamed. */
     public static List<Bridge> forLegacySet(List<Bridge> bridges, List<LegacyJar> jars) {
         boolean originalQuests = jars.stream().flatMap(jar -> jar.mods.stream()).anyMatch(mod -> mod.legacyId.equalsIgnoreCase("betterquesting"));
-        return originalQuests ? bridges.stream().filter(bridge -> !bridge.configKey.equals("betterquesting1122")).toList() : bridges;
+        // The fallback Baubles shim must not displace a real Baubles jar in a
+        // versioned mods directory. Use inspected mod IDs rather than filenames:
+        // addon jars such as Baubley Heart Canisters have similar names.
+        boolean originalBaubles = !userSkips.contains("baubles") && jars.stream().filter(jar -> jar.version != null)
+                .flatMap(jar -> jar.mods.stream()).anyMatch(mod -> "baubles".equalsIgnoreCase(mod.legacyId));
+        boolean useOriginalBaubles = originalBaubles && !lastModern.contains("curios")
+                && !LoaderFlags.BRIDGES.get("").toLowerCase(Locale.ROOT).contains("baubles");
+        if (!originalQuests && !useOriginalBaubles) return bridges;
+        return bridges.stream().filter(bridge -> !(originalQuests && bridge.configKey.equals("betterquesting1122"))
+                && !(useOriginalBaubles && bridge.configKey.equals("baubles"))).toList();
     }
 
     /** True if this legacy jar is the library a bridge replaces (it declares the bridged mod id). */
