@@ -145,6 +145,10 @@ public class ChunkProviderServer implements IChunkProvider {
     }
 
     public void flushToDisk() {
+        if (mcc$world.mcc$liveLevel() instanceof net.minecraft.server.level.ServerLevel level) {
+            // Wait for pending chunk IO without scheduling a second full chunk save.
+            level.getChunkSource().chunkMap.flushWorker();
+        }
     }
 
     @Override
