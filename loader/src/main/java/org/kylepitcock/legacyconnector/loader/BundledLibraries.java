@@ -403,6 +403,14 @@ final class BundledLibraries {
         return out;
     }
 
+    /** A provider chosen before library setup must not later be skipped for an incompatible library. */
+    static boolean safeEarlyProvider(LegacyJar jar) {
+        // Side-specific 1.2.5 build selection also runs after bridge selection.
+        if (jar.sourceVersion == LegacyVersion.V1_2_5) return false;
+        Set<String> used = scanUsage(jar.existing());
+        return GROUPS.stream().filter(group -> !group.compatibleWithOthers()).noneMatch(group -> used.contains(group.id()));
+    }
+
     private static boolean contains(byte[] hay, byte[] needle) {
         int last = hay.length - needle.length;
         byte first = needle[0];

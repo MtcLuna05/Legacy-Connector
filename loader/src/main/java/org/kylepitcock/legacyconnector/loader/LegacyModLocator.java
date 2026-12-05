@@ -452,7 +452,10 @@ public final class LegacyModLocator implements IModFileCandidateLocator {
             }
             List<SideBySide.Unit> crossVersionUnits = dropDuplicateMods(legacy, SideBySide.enabled(LibraryBridges.readConfig(modsDir)));
 
-            List<LibraryBridges.Bridge> bridges = LibraryBridges.forLegacySet(LibraryBridges.active(modsDir), legacy);
+            // active() reads mods.skip; pass only eligible jars to provider detection.
+            List<LibraryBridges.Bridge> candidates = LibraryBridges.active(modsDir);
+            List<LibraryBridges.Bridge> bridges = LibraryBridges.forLegacySet(candidates, legacy.stream()
+                    .filter(jar -> skipReason(jar) == null && LibraryBridges.obsoleteReason(jar) == null).toList());
             List<SideBySide.Unit> apiUnits = SideBySide.enabled(LibraryBridges.readConfig(modsDir))
                     ? LegacyApiLibraries1122.discover(modsDir, gameDir.resolve(".legacyconnector/api"), LibraryBridges.seenModernIds(), legacy)
                     : List.of();
