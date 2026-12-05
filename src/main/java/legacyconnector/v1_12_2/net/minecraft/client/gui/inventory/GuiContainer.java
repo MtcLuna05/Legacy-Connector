@@ -16,7 +16,7 @@ import legacyconnector.v1_12_2.net.minecraft.util.ResourceLocation;
  * usual override ({@code drawDefaultBackground(); super.drawScreen(..); renderHoveredToolTip(..)}) draws as in 1.12. Slot clicking and
  * dragging are modern.
  */
-public abstract class GuiContainer extends GuiScreen {
+public abstract class GuiContainer extends GuiScreen implements org.kylepitcock.legacyconnector.compat.jdk.ReflectionCompat.FieldSync {
     public static final ResourceLocation INVENTORY_BACKGROUND = new ResourceLocation("textures/gui/container/inventory.png");
     protected int xSize = 176;
     protected int ySize = 166;
@@ -24,6 +24,8 @@ public abstract class GuiContainer extends GuiScreen {
     protected int guiLeft;
     protected int guiTop;
     protected Slot hoveredSlot;
+    private boolean ignoreMouseUp;
+    private int dragSplittingButton;
     protected boolean dragSplitting;
     protected final Set<Slot> dragSplittingSlots = new HashSet<>();
     protected ItemStack draggedStack = ItemStack.EMPTY;
@@ -78,9 +80,78 @@ public abstract class GuiContainer extends GuiScreen {
         void mcc$renderTooltip(int mouseX, int mouseY);
 
         Slot mcc$hoveredSlot();
+
+        net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?> mcc$containerScreen();
     }
 
     private Host mcc$host;
+
+    private org.kylepitcock.legacyconnector.mixin.ContainerMouseStateAccess mcc$mouseState() {
+        var screen = mcc$host == null ? null : mcc$host.mcc$containerScreen();
+        return screen == null ? null : (org.kylepitcock.legacyconnector.mixin.ContainerMouseStateAccess) screen;
+    }
+
+    public static boolean mcc$get$ignoreMouseUp(GuiContainer gui) {
+        var state = gui.mcc$mouseState();
+        return state == null ? gui.ignoreMouseUp : state.legacyconnector$skipNextRelease();
+    }
+
+    public static void mcc$set$ignoreMouseUp(GuiContainer gui, boolean value) {
+        gui.ignoreMouseUp = value;
+        var state = gui.mcc$mouseState();
+        if (state != null) state.legacyconnector$skipNextRelease(value);
+    }
+
+    public static boolean mcc$get$dragSplitting(GuiContainer gui) {
+        var state = gui.mcc$mouseState();
+        return state == null ? gui.dragSplitting : state.legacyconnector$quickCrafting();
+    }
+
+    public static void mcc$set$dragSplitting(GuiContainer gui, boolean value) {
+        gui.dragSplitting = value;
+        var state = gui.mcc$mouseState();
+        if (state != null) state.legacyconnector$quickCrafting(value);
+    }
+
+    public static int mcc$get$dragSplittingButton(GuiContainer gui) {
+        var state = gui.mcc$mouseState();
+        return state == null ? gui.dragSplittingButton : state.legacyconnector$quickCraftingButton();
+    }
+
+    public static void mcc$set$dragSplittingButton(GuiContainer gui, int value) {
+        gui.dragSplittingButton = value;
+        var state = gui.mcc$mouseState();
+        if (state != null) state.legacyconnector$quickCraftingButton(value);
+    }
+
+    /** Reflection accesses the same native state as translated direct field accesses. */
+    @Override
+    public void mcc$beforeFieldRead(java.lang.reflect.Field field) {
+        if (field.getDeclaringClass() != GuiContainer.class) return;
+        try {
+            switch (field.getName()) {
+                case "ignoreMouseUp" -> field.setBoolean(this, mcc$get$ignoreMouseUp(this));
+                case "dragSplitting" -> field.setBoolean(this, mcc$get$dragSplitting(this));
+                case "dragSplittingButton" -> field.setInt(this, mcc$get$dragSplittingButton(this));
+            }
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Cannot synchronize legacy container field " + field, e);
+        }
+    }
+
+    @Override
+    public void mcc$afterFieldWrite(java.lang.reflect.Field field) {
+        if (field.getDeclaringClass() != GuiContainer.class) return;
+        try {
+            switch (field.getName()) {
+                case "ignoreMouseUp" -> mcc$set$ignoreMouseUp(this, field.getBoolean(this));
+                case "dragSplitting" -> mcc$set$dragSplitting(this, field.getBoolean(this));
+                case "dragSplittingButton" -> mcc$set$dragSplittingButton(this, field.getInt(this));
+            }
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Cannot synchronize legacy container field " + field, e);
+        }
+    }
 
     public GuiContainer(Container inventorySlotsIn) {
         this.inventorySlots = inventorySlotsIn;
@@ -251,7 +322,7 @@ public abstract class GuiContainer extends GuiScreen {
     }
 
     public void mcc$setDragSplitting(boolean active, Iterable<Slot> slots) {
-        dragSplitting = active;
+        mcc$set$dragSplitting(this, active);
         dragSplittingSlots.clear();
         if (active) for (Slot s : slots) dragSplittingSlots.add(s);
     }

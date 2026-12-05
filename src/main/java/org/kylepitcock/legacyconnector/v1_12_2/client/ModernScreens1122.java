@@ -70,6 +70,11 @@ public final class ModernScreens1122 {
         }
 
         @Override
+        public AbstractContainerScreen<?> mcc$containerScreen() {
+            return modern.get();
+        }
+
+        @Override
         public void mcc$renderContainer(int mouseX, int mouseY, float partialTicks) {
         }
 
