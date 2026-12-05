@@ -222,7 +222,6 @@ public final class LibraryBridges {
         applyUserConfig(config);
         String forced = LoaderFlags.BRIDGES.get("").toLowerCase(Locale.ROOT);
         List<Bridge> out = new ArrayList<>();
-        boolean realBaubles = hasJarNamed(modsDir, "baubles");
         // only a legacy CodeChickenLib counts: packs like ATM10 ship the modern one (CodeChickenLib-1.21.1-...), which legacy code cannot
         // use. A 1.12.2 one counts too (CodeChickenLib-1.12.2-3.2.3.358-universal.jar): without it, mods built on the real library
         // (a BakingVertexBuffer passed where a BufferBuilder is expected) linked against the synthesized stand-in and failed to verify
@@ -233,9 +232,10 @@ public final class LibraryBridges {
         for (Bridge b : KNOWN) {
             if (!enabled(config, b)) continue;
             if ("codechicken/lib/".equals(b.apiRoot) && realCcl) continue;
-            // Baubles API shaded into other mods (Extra Utilities) with neither Baubles nor Curios: the shim's own API still
-            // gives mods an inventory instead of the shaded one's null.
-            if ("baubles".equals(b.configKey) && !realBaubles && !modern.contains("curios")) {
+            // Provisionally enable the fallback when Curios is absent. Once the
+            // actual legacy jars are known, forLegacySet can keep a real Baubles
+            // provider when a single relevant legacy family is present.
+            if ("baubles".equals(b.configKey) && !modern.contains("curios")) {
                 out.add(b);
                 continue;
             }
@@ -313,12 +313,21 @@ public final class LibraryBridges {
     /** A state-only bridge must never intercept the original provider's own calls, even if its jar was renamed. */
     public static List<Bridge> forLegacySet(List<Bridge> bridges, List<LegacyJar> jars) {
         boolean originalQuests = jars.stream().flatMap(jar -> jar.mods.stream()).anyMatch(mod -> mod.legacyId.equalsIgnoreCase("betterquesting"));
-        // The fallback Baubles shim must not displace a real Baubles jar in a
-        // versioned mods directory. Use inspected mod IDs rather than filenames:
-        // addon jars such as Baubley Heart Canisters have similar names.
-        boolean originalBaubles = !userSkips.contains("baubles") && jars.stream().filter(jar -> jar.version != null)
-                .flatMap(jar -> jar.mods.stream()).anyMatch(mod -> "baubles".equalsIgnoreCase(mod.legacyId));
-        boolean useOriginalBaubles = originalBaubles && !lastModern.contains("curios")
+        // Root relocation is global. Retain the fallback in mixed-family packs
+        // until separate bridge decisions per family are supported. Using inspected
+        // mod IDs avoids confusing add-ons with the Baubles mod itself.
+        Set<LegacyVersion> families = new java.util.HashSet<>();
+        Set<LegacyVersion> baublesFamilies = new java.util.HashSet<>();
+        for (LegacyJar jar : jars) {
+            if (jar.version == null || jar.otherVersionReason != null || obsoleteReason(jar) != null) continue;
+            LegacyVersion family = jar.version.family();
+            if (family != LegacyVersion.V1_7_10 && family != LegacyVersion.V1_12_2) continue;
+            families.add(family);
+            if (!userSkips.contains("baubles") && jar.mods.stream().anyMatch(mod -> "baubles".equalsIgnoreCase(mod.legacyId))) {
+                baublesFamilies.add(family);
+            }
+        }
+        boolean useOriginalBaubles = families.size() == 1 && baublesFamilies.containsAll(families) && !lastModern.contains("curios")
                 && !LoaderFlags.BRIDGES.get("").toLowerCase(Locale.ROOT).contains("baubles");
         if (!originalQuests && !useOriginalBaubles) return bridges;
         return bridges.stream().filter(bridge -> !(originalQuests && bridge.configKey.equals("betterquesting1122"))
