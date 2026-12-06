@@ -380,7 +380,13 @@ public final class RenderContext {
                     try {
                         s.frames.push(f);
                         try {
-                            resetMatrixModes(s);
+                            // A failing callback may leave geometry queued while its stencil is active.
+                            // Draw it on this target before restoring the caller's stencil state.
+                            try {
+                                if (s.gl.saved(LegacyGlState.STENCIL) && gui(s) != null) flushBatch(s);
+                            } finally {
+                                resetMatrixModes(s);
+                            }
                         } finally {
                             s.frames.pop();
                         }
@@ -525,6 +531,7 @@ public final class RenderContext {
             case 32823 -> LegacyGlState.POLYGON_OFFSET;
             case 3058 -> LegacyGlState.LOGIC_OP;
             case 3089 -> LegacyGlState.SCISSOR;
+            case 2960 -> LegacyGlState.STENCIL;
             case 0x0B72 -> LegacyGlState.DEPTH_MASK;
             case 0x0C23 -> LegacyGlState.COLOR_MASK;
             case 0x0BE1 -> LegacyGlState.BLEND_FUNC;
@@ -1083,6 +1090,16 @@ public final class RenderContext {
     public static void beforeClear() {
         State s = st();
         if (gui(s) != null && RenderSystem.isOnRenderThread()) flushBatch(s);
+    }
+
+    /** Force the host stencil cache to the requested values despite its 1.21.1 argument-comparison bug. */
+    public static void mcc$stencilFunc(int func, int ref, int mask) {
+        if (func >= 512 && func <= 519) {
+            // Both are valid comparison functions. The alternating function makes the final cache update unavoidable.
+            com.mojang.blaze3d.platform.GlStateManager._stencilFunc(func ^ 1, ref, mask);
+            com.mojang.blaze3d.platform.GlStateManager._stencilFunc(func, ref, mask);
+        }
+        org.lwjgl.opengl.GL11.glStencilFunc(func, ref, mask);
     }
 
     /**
