@@ -126,6 +126,10 @@
     "CollisionContextOfNullMixin"
   ],
   "client": [
+    "LegacyVillagerSkinMixin1122",
+    "LegacyZombieVillagerSkinMixin1122",
+    "LegacyVillagerProfessionLayerMixin1122",
+    "LegacyVillagerModelHatMixin1122",
     "KeyboardCharacterPostMixin",
     "MinecraftEarlyPackProgressMixin",
     "ItemColorsAccess",

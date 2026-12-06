@@ -16,6 +16,12 @@ public class VillagerRegistry {
     private static final VillagerRegistry INSTANCE = new VillagerRegistry();
     private final List<IVillageCreationHandler> villageCreationHandlers = new ArrayList<>();
     private static boolean mcc$vanillaDone;
+    private static final java.util.Map<net.minecraft.world.entity.npc.VillagerProfession, VillagerProfession> mcc$modernSkins = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Legacy professions supply full-body textures, not modern profession overlays. */
+    public static VillagerProfession mcc$legacySkin(net.minecraft.world.entity.npc.VillagerProfession profession) {
+        return profession == null ? null : mcc$modernSkins.get(profession);
+    }
 
     static {
         try {
@@ -183,10 +189,16 @@ public class VillagerRegistry {
         public void mcc$registerModern() {
             var id = getRegistryName().mcc$modern();
             var registry = net.minecraft.core.registries.BuiltInRegistries.VILLAGER_PROFESSION;
-            registered = registry.getOptional(id).orElseGet(() ->
-                    org.kylepitcock.legacyconnector.core.registry.LegacyRegistrar.register(registry, id,
-                            new net.minecraft.world.entity.npc.VillagerProfession(id.toString(), poi -> false, poi -> false,
-                                    com.google.common.collect.ImmutableSet.of(), com.google.common.collect.ImmutableSet.of(), null)));
+            var existing = registry.getOptional(id);
+            if (existing.isPresent()) {
+                registered = existing.get();
+            } else {
+                registered = org.kylepitcock.legacyconnector.core.registry.LegacyRegistrar.register(registry, id,
+                        new net.minecraft.world.entity.npc.VillagerProfession(id.toString(), poi -> false, poi -> false,
+                                com.google.common.collect.ImmutableSet.of(), com.google.common.collect.ImmutableSet.of(), null));
+                // A native profession owning this ID keeps its renderer and overlays.
+                if (!"minecraft".equals(id.getNamespace())) mcc$modernSkins.put(registered, this);
+            }
         }
 
         /** Legacy professions have no workstation. Their registered identity selects the original career trades. */
