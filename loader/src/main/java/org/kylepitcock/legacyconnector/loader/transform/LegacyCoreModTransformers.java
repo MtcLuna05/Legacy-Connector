@@ -57,6 +57,8 @@ public final class LegacyCoreModTransformers {
     private final Set<String> exclusions;
     private final Method transform;
     private final Map<String, Integer> failures = new HashMap<>();
+    /** Preserve each admitted jar's original path form for exact evidence comparisons. */
+    private final Map<Path, Path> sourceOwners = new HashMap<>();
     private List<StagedMixinRegistrations.Request> mixinRequests = List.of();
     private boolean captureEvidence;
     private java.util.function.Predicate<TransformSite> evidenceFilter = site -> false;
@@ -387,6 +389,7 @@ public final class LegacyCoreModTransformers {
             }
             if (!out.isEmpty()) LOG.info("Legacy Connector: applying {} legacy coremod class transformer(s): {}", out.size(), owners);
             LegacyCoreModTransformers result = new LegacyCoreModTransformers(out, exclusions, transform);
+            for (LegacyJar jar : legacy) result.sourceOwners.putIfAbsent(jar.path.toAbsolutePath().normalize(), jar.path);
             result.mixinRequests = List.copyOf(requests);
             result.captureEvidence = captureMixinRequests;
             return result;
@@ -571,7 +574,7 @@ public final class LegacyCoreModTransformers {
         byte[] remembered = results.get(key);
         if (remembered != null) return remembered;
         byte[] current = bytes;
-        int evidenceStart = evidence.size();
+        List<Integer> ownEvidence = new ArrayList<>();
         for (Transformer t : transformers) {
             boolean track = observe && evidenceFilter.test(new TransformSite(t.owner, targetOwner, t.name, name));
             byte[] before = track ? current.clone() : null;
@@ -580,7 +583,21 @@ public final class LegacyCoreModTransformers {
                 Method swap;
                 try { swap = stagingLoader.getClass().getMethod("mcc$swapLiveTransform", java.util.function.BiFunction.class); }
                 catch (NoSuchMethodException unavailable) { swap = null; }
-                java.util.function.BiFunction<String, byte[], byte[]> hook = (helperName, helperBytes) -> apply(helperName.replace('.', '/'), helperBytes);
+                java.util.function.BiFunction<String, byte[], byte[]> hook = (helperName, helperBytes) -> {
+                    Path helperOwner = null;
+                    if (captureEvidence) {
+                        try {
+                            Object owner = stagingLoader.getClass().getMethod("mcc$classOwner", String.class).invoke(stagingLoader, helperName);
+                            if (owner instanceof String path) {
+                                Path source = Path.of(path);
+                                helperOwner = sourceOwners.getOrDefault(source.toAbsolutePath().normalize(), source);
+                            }
+                        } catch (ReflectiveOperationException | RuntimeException ignored) {
+                            // Leave unknown owners null rather than attribute a helper to its caller's jar.
+                        }
+                    }
+                    return apply(helperOwner, helperName.replace('.', '/'), helperBytes);
+                };
                 Object previous = null;
                 if (swap != null) {
                     try { previous = swap.invoke(stagingLoader, hook); }
@@ -595,11 +612,15 @@ public final class LegacyCoreModTransformers {
                     }
                 }
                 if (next != null && next != current) current = recomputeMaxs(next);
-                if (track) evidence.add(new TransformEvidence(t.owner, targetOwner, t.name, name, sha256(before), sha256(current),
-                        java.util.Arrays.equals(before, current) ? TransformEvidence.Status.UNCHANGED : TransformEvidence.Status.CHANGED, null));
+                if (track) {
+                    ownEvidence.add(evidence.size());
+                    evidence.add(new TransformEvidence(t.owner, targetOwner, t.name, name, sha256(before), sha256(current),
+                            java.util.Arrays.equals(before, current) ? TransformEvidence.Status.UNCHANGED : TransformEvidence.Status.CHANGED, null));
+                }
             } catch (Throwable e) {
                 if (track) {
                     current = before;
+                    ownEvidence.add(evidence.size());
                     evidence.add(new TransformEvidence(t.owner, targetOwner, t.name, name, sha256(before), null, TransformEvidence.Status.FAILED, null));
                 }
                 Throwable cause = e instanceof java.lang.reflect.InvocationTargetException ite && ite.getCause() != null ? ite.getCause() : e;
@@ -608,9 +629,9 @@ public final class LegacyCoreModTransformers {
                 if (n == 1) LOG.debug("Legacy Connector: class transformer {} failure detail", t.name, cause);
             }
         }
-        if (evidence.size() != evidenceStart) {
+        if (!ownEvidence.isEmpty()) {
             String finalRawHash = sha256(current);
-            for (int i = evidenceStart; i < evidence.size(); i++) {
+            for (int i : ownEvidence) {
                 var e = evidence.get(i);
                 evidence.set(i, new TransformEvidence(e.owner(), e.targetOwner(), e.transformer(), e.className(),
                         e.inputSha256(), e.outputSha256(), e.status(), finalRawHash));

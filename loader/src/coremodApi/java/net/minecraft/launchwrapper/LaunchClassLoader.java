@@ -31,6 +31,20 @@ public class LaunchClassLoader extends URLClassLoader {
         return old;
     }
 
+    /** The jar that supplied a staged helper, if its resource came from a local jar. */
+    public String mcc$classOwner(String name) {
+        URL resource = findResource(name.replace('.', '/') + ".class");
+        if (resource == null) return null;
+        try {
+            var connection = resource.openConnection();
+            if (connection instanceof java.net.JarURLConnection jar && "file".equals(jar.getJarFileURL().getProtocol()))
+                return java.nio.file.Path.of(jar.getJarFileURL().toURI()).toString();
+        } catch (IOException | java.net.URISyntaxException | RuntimeException ignored) {
+            // Evidence must not guess an owner when the source cannot be determined.
+        }
+        return null;
+    }
+
     private final List<IClassTransformer> transformers = new ArrayList<>();
     private final List<IClassTransformer> mcc$bootstrapTransformers = new ArrayList<>();
     private final ThreadLocal<List<IClassTransformer>> mcc$bootstrapPending = new ThreadLocal<>();
