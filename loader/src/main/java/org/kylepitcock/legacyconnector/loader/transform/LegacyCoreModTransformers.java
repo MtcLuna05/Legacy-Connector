@@ -576,7 +576,24 @@ public final class LegacyCoreModTransformers {
             boolean track = observe && evidenceFilter.test(new TransformSite(t.owner, targetOwner, t.name, name));
             byte[] before = track ? current.clone() : null;
             try {
-                byte[] next = (byte[]) transform.invoke(t.instance, name, name, current);
+                ClassLoader stagingLoader = t.instance.getClass().getClassLoader();
+                Method swap;
+                try { swap = stagingLoader.getClass().getMethod("mcc$swapLiveTransform", java.util.function.BiFunction.class); }
+                catch (NoSuchMethodException unavailable) { swap = null; }
+                java.util.function.BiFunction<String, byte[], byte[]> hook = (helperName, helperBytes) -> apply(helperName.replace('.', '/'), helperBytes);
+                Object previous = null;
+                if (swap != null) {
+                    try { previous = swap.invoke(stagingLoader, hook); }
+                    catch (ReflectiveOperationException unavailable) { swap = null; }
+                }
+                byte[] next;
+                try { next = (byte[]) transform.invoke(t.instance, name, name, current); }
+                finally {
+                    if (swap != null) {
+                        try { swap.invoke(stagingLoader, previous); }
+                        catch (ReflectiveOperationException failure) { LOG.warn("Unable to restore coremod staging hook", failure); }
+                    }
+                }
                 if (next != null && next != current) current = recomputeMaxs(next);
                 if (track) evidence.add(new TransformEvidence(t.owner, targetOwner, t.name, name, sha256(before), sha256(current),
                         java.util.Arrays.equals(before, current) ? TransformEvidence.Status.UNCHANGED : TransformEvidence.Status.CHANGED, null));
@@ -787,6 +804,23 @@ public final class LegacyCoreModTransformers {
             for (org.objectweb.asm.tree.MethodNode m : node.methods) {
                 for (org.objectweb.asm.tree.AbstractInsnNode insn = m.instructions.getFirst(); insn != null; ) {
                     org.objectweb.asm.tree.AbstractInsnNode next = insn.getNext();
+                    if (insn instanceof org.objectweb.asm.tree.FieldInsnNode field
+                            && field.getOpcode() == org.objectweb.asm.Opcodes.GETSTATIC
+                            && field.owner.startsWith("org/kylepitcock/legacyconnector/")
+                            && prefixes.stream().anyMatch(node.name::startsWith)
+                            && bridgeFieldImmediatelyConsumed(field)) {
+                        int sort = org.objectweb.asm.Type.getType(field.desc).getSort();
+                        int opcode = switch (sort) {
+                            case org.objectweb.asm.Type.LONG -> org.objectweb.asm.Opcodes.LCONST_0;
+                            case org.objectweb.asm.Type.FLOAT -> org.objectweb.asm.Opcodes.FCONST_0;
+                            case org.objectweb.asm.Type.DOUBLE -> org.objectweb.asm.Opcodes.DCONST_0;
+                            case org.objectweb.asm.Type.OBJECT, org.objectweb.asm.Type.ARRAY -> org.objectweb.asm.Opcodes.ACONST_NULL;
+                            default -> org.objectweb.asm.Opcodes.ICONST_0;
+                        };
+                        m.instructions.set(field, new org.objectweb.asm.tree.InsnNode(opcode));
+                        insn = next;
+                        continue;
+                    }
                     if (insn instanceof org.objectweb.asm.tree.MethodInsnNode call && call.owner.startsWith("org/kylepitcock/legacyconnector/") && namesShimType(call.desc)) {
                         org.objectweb.asm.tree.InsnList code = new org.objectweb.asm.tree.InsnList();
                         org.objectweb.asm.Type[] args = org.objectweb.asm.Type.getArgumentTypes(call.desc);
@@ -806,6 +840,30 @@ public final class LegacyCoreModTransformers {
                     insn = next;
                 }
             }
+        }
+
+        /** Match only a field passed directly to a static bridge call that will itself be neutralized. */
+        private boolean bridgeFieldImmediatelyConsumed(org.objectweb.asm.tree.FieldInsnNode field) {
+            var next = field.getNext();
+            int constants = 0;
+            while (next != null) {
+                int op = next.getOpcode();
+                if (op < 0) { next = next.getNext(); continue; }
+                if (next instanceof org.objectweb.asm.tree.LdcInsnNode
+                        || op == org.objectweb.asm.Opcodes.ACONST_NULL
+                        || op >= org.objectweb.asm.Opcodes.ICONST_M1 && op <= org.objectweb.asm.Opcodes.DCONST_1
+                        || op == org.objectweb.asm.Opcodes.BIPUSH || op == org.objectweb.asm.Opcodes.SIPUSH) {
+                    constants++;
+                    next = next.getNext();
+                    continue;
+                }
+                if (!(next instanceof org.objectweb.asm.tree.MethodInsnNode call)
+                        || op != org.objectweb.asm.Opcodes.INVOKESTATIC
+                        || !call.owner.startsWith("org/kylepitcock/legacyconnector/") || !namesShimType(call.desc)) return false;
+                var args = org.objectweb.asm.Type.getArgumentTypes(call.desc);
+                return args.length == constants + 1 && args[0].getDescriptor().equals(field.desc);
+            }
+            return false;
         }
 
         private boolean namesShimType(String desc) {

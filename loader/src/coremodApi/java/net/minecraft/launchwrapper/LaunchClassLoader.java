@@ -21,6 +21,15 @@ public class LaunchClassLoader extends URLClassLoader {
     public static final int BUFFER_SIZE = 1 << 12;
     /** Applied to every class this loader defines (renamed ASM 5 API). Set by Legacy Connector. */
     public static UnaryOperator<byte[]> mcc$definer = UnaryOperator.identity();
+    private final ThreadLocal<java.util.function.BiFunction<String, byte[], byte[]>> mcc$liveTransform = new ThreadLocal<>();
+    private final ThreadLocal<Set<String>> mcc$liveNames = ThreadLocal.withInitial(HashSet::new);
+
+    public java.util.function.BiFunction<String, byte[], byte[]> mcc$swapLiveTransform(
+            java.util.function.BiFunction<String, byte[], byte[]> next) {
+        var old = mcc$liveTransform.get();
+        if (next == null) mcc$liveTransform.remove(); else mcc$liveTransform.set(next);
+        return old;
+    }
 
     private final List<IClassTransformer> transformers = new ArrayList<>();
     private final List<IClassTransformer> mcc$bootstrapTransformers = new ArrayList<>();
@@ -188,6 +197,12 @@ public class LaunchClassLoader extends URLClassLoader {
             throw new ClassNotFoundException(name, e);
         }
         if (bytes == null) throw new ClassNotFoundException(name);
+        var live = mcc$liveTransform.get();
+        if (live != null && transformerExceptions.stream().noneMatch(name::startsWith)) {
+            if (!mcc$liveNames.get().add(name)) throw new ClassNotFoundException("Recursive staged transform of " + name);
+            try { bytes = live.apply(name, bytes); }
+            finally { mcc$liveNames.get().remove(name); }
+        }
         bytes = mcc$definer.apply(bytes);
         String target = mcc$bootstrapTarget.get();
         if (mcc$bootstrapEnabled && (name.equals(target) || "*".equals(target) && mcc$isTransformer(bytes, new HashSet<>()))
